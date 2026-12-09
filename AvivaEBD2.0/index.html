@@ -48,14 +48,39 @@
         top: max(env(safe-area-inset-top, 0px), 24px);
       }
     }
-    #content table { min-width: 480px; }
-    #content .overflow-x-auto { -webkit-overflow-scrolling: touch; }
+    /* Conteúdo fluido: evita cortes em telas estreitas e permite rolagem horizontal onde necessário */
+    #app, #app > div, #content { min-width: 0; }
+    #content { width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+    #content > * { max-width: 100%; min-width: 0; }
+    #content table { min-width: 480px; width: 100%; }
+    #content .overflow-x-auto {
+      display: block;
+      max-width: 100%;
+      overflow-x: auto !important;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-x: contain;
+      touch-action: pan-x pan-y;
+    }
+    #content input, #content select, #content textarea { max-width: 100%; min-width: 0; }
+    #content .flex { min-width: 0; }
+    #content .flex > * { min-width: 0; }
     @media (max-width: 640px) {
       #content { padding: 0.75rem !important; }
       header h2 { font-size: 1rem; }
       #content .grid { gap: 0.75rem; }
+      #content .grid.grid-cols-2 { grid-template-columns: minmax(0, 1fr) !important; }
+      #content .flex.flex-wrap { flex-wrap: wrap; }
+      #content table { min-width: 480px; }
+      #modal { padding: 0.5rem; }
       #modal .max-w-lg { max-width: 100%; }
       #toast { left: 1rem; right: 1rem; max-width: none; bottom: 1rem; }
+    }
+    /* Em paisagem, aproveita a largura sem prender a altura do conteúdo */
+    @media (max-width: 1023px) and (orientation: landscape) {
+      #app { min-height: 100dvh; }
+      #app > div { min-height: 100dvh; }
+      #content { overflow-y: auto; }
+      #app #sidebar { overflow-y: auto; }
     }
     @media (min-width: 641px) and (max-width: 1023px) {
       #content { padding: 1rem 1.25rem !important; }

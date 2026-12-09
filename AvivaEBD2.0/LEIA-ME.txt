@@ -1,0 +1,10 @@
+AvivaEBD — cópia do site
+https://carved-data-4x6gmje.shipstatic.com/
+
+Arquivos baixados deste link (versão da época do deploy).
+Não inclui multi-campo/pagamento (campo.js) — essa versão ainda não tinha.
+
+Arquivos:
+- index.html
+- js/app.js, js/data.js, js/firebase-config.js
+- assets/logo-ieab.png

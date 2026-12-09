@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AvivaEBD — IEAB | Sistema de Gestão da Escola Bíblica Dominical</title>
+  <meta name="description" content="AvivaEBD / IEAB: sistema completo para gerenciar sua Escola Bíblica Dominical." />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: {
+              50: '#f0f9ff', 100: '#e0f2fe', 200: '#bae6fd', 300: '#7dd3fc',
+              400: '#38bdf8', 500: '#0ea5e9', 600: '#0284c7', 700: '#0369a1',
+              800: '#075985', 900: '#0c4a6e',
+            },
+            accent: { 400: '#fbbf24', 500: '#f59e0b', 600: '#d97706' }
+          }
+        }
+      }
+    }
+  </script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+    body { font-family: 'Inter', sans-serif; }
+    .sidebar-link.active { background: linear-gradient(90deg, #0284c7, #0369a1); color: white; }
+    /* Responsivo PC / notebook / tablet / celular */
+    html, body { max-width: 100%; overflow-x: hidden; }
+    #content { max-width: 100%; }
+    #content table { min-width: 480px; }
+    #content .overflow-x-auto { -webkit-overflow-scrolling: touch; }
+    @media (max-width: 640px) {
+      #content { padding: 0.75rem !important; }
+      header h2 { font-size: 1rem; }
+      #content .grid { gap: 0.75rem; }
+      #modal .max-w-lg { max-width: 100%; }
+      #toast { left: 1rem; right: 1rem; max-width: none; bottom: 1rem; }
+    }
+    @media (min-width: 641px) and (max-width: 1023px) {
+      #content { padding: 1rem 1.25rem !important; }
+    }
+    @media (min-width: 1024px) {
+      #content { padding: 1.5rem 1.75rem !important; }
+    }
+    .responsive-aviva { display: none; }
+    .card-hover { transition: all 0.2s ease; }
+    .card-hover:hover { transform: translateY(-2px); box-shadow: 0 10px 25px -5px rgb(0 0 0 / 0.1); }
+    .fade-in { animation: fadeIn 0.25s ease-out; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #94a3b8; border-radius: 3px; }
+    .modal-bg { background: rgba(15,23,42,0.6); }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800">
+  <!-- LOGIN -->
+  <div id="login-screen" class="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-900 via-primary-900 to-primary-800 p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+      <div class="bg-gradient-to-r from-slate-800 to-primary-900 p-8 text-center text-white">
+        <img src="assets/logo-ieab.png" alt="IEAB" class="w-24 h-24 mx-auto mb-3 object-contain drop-shadow-lg" />
+        <h1 class="text-2xl font-bold tracking-tight">AvivaEBD</h1>
+        <p class="text-primary-200 mt-1 text-sm">IEAB — Sistema de Gestão da Escola Bíblica Dominical</p>
+      </div>
+      <div class="p-8 space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">E-mail</label>
+          <input id="login-email" type="text" value="" class="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Senha</label>
+          <input id="login-senha" type="password" value="" class="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none" />
+        </div>
+        <button onclick="fazerLogin()" class="w-full bg-gradient-to-r from-primary-600 to-primary-700 hover:from-primary-700 hover:to-primary-800 text-white font-semibold py-3 rounded-lg shadow-lg transition">
+          Entrar no Sistema
+        </button>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- APP -->
+  <div id="app" class="hidden min-h-screen flex">
+    <aside id="sidebar" class="w-64 bg-slate-900 text-slate-300 flex flex-col fixed h-full z-30 transition-transform -translate-x-full lg:translate-x-0">
+      <div class="p-4 border-b border-slate-700 flex items-center gap-3">
+        <img src="assets/logo-ieab.png" alt="IEAB" class="w-11 h-11 object-contain rounded-lg bg-slate-800 p-1" />
+        <div>
+          <h1 class="text-white font-bold text-base leading-tight">AvivaEBD</h1>
+          <p class="text-xs text-slate-400">IEAB</p>
+        </div>
+      </div>
+      <nav class="flex-1 overflow-y-auto py-4 px-3 space-y-0.5 text-sm">
+        <p class="px-3 text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2 mt-1">Principal</p>
+        <a href="#" data-tela="dashboard" class="sidebar-link active flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium hover:bg-slate-800"><i class="fas fa-chart-pie w-5 text-center"></i> Dashboard</a>
+        <a href="#" data-tela="chamada" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium hover:bg-slate-800"><i class="fas fa-clipboard-check w-5 text-center"></i> Chamada Digital</a>
+        <a href="#" data-tela="turmas" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium hover:bg-slate-800"><i class="fas fa-users w-5 text-center"></i> Turmas</a>
+        <a href="#" data-tela="alunos" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium hover:bg-slate-800"><i class="fas fa-user-graduate w-5 text-center"></i> Alunos</a>
+        <a href="#" data-tela="colaboradores" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium hover:bg-slate-800"><i class="fas fa-chalkboard-teacher w-5 text-center"></i> Colaboradores</a>
+        <p class="px-3 text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2 mt-5">Gestão</p>
+        <a href="#" data-tela="atividades-aluno" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium hover:bg-slate-800"><i class="fas fa-file-upload w-5 text-center"></i> Atividades do aluno</a>
+        <a href="#" data-tela="avaliacoes" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium hover:bg-slate-800"><i class="fas fa-star w-5 text-center"></i> Avaliações</a>
+        <a href="#" data-tela="relatorios" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium hover:bg-slate-800"><i class="fas fa-file-alt w-5 text-center"></i> Relatórios</a>
+        <a href="#" data-tela="certificados" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium hover:bg-slate-800"><i class="fas fa-certificate w-5 text-center"></i> Certificados</a>
+        <a href="#" data-tela="aniversariantes" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium hover:bg-slate-800"><i class="fas fa-birthday-cake w-5 text-center"></i> Aniversariantes</a>
+        <a href="#" data-tela="faltas" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium hover:bg-slate-800"><i class="fas fa-user-clock w-5 text-center"></i> Faltas Consecutivas</a>
+        <p class="px-3 text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2 mt-5">Administração</p>
+        <a href="#" data-tela="filiais" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium hover:bg-slate-800"><i class="fas fa-church w-5 text-center"></i> Filiais</a>
+        <a href="#" data-tela="usuarios" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium hover:bg-slate-800"><i class="fas fa-user-shield w-5 text-center"></i> Usuários & Permissões</a>
+        <a href="#" data-tela="exportar" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium hover:bg-slate-800"><i class="fas fa-file-export w-5 text-center"></i> Exportar PDF/Excel</a>
+        <a href="#" data-tela="whatsapp" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium hover:bg-slate-800"><i class="fab fa-whatsapp w-5 text-center"></i> WhatsApp</a>
+        <a href="#" data-tela="historico" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium hover:bg-slate-800"><i class="fas fa-history w-5 text-center"></i> Histórico do Aluno</a>
+        <a href="#" data-tela="meu-painel" class="sidebar-link hidden flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium hover:bg-slate-800" id="menu-aluno-painel"><i class="fas fa-user-graduate w-5 text-center"></i> Meu painel</a>
+        <a href="#" data-tela="minha-presenca" class="sidebar-link hidden flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium hover:bg-slate-800" id="menu-aluno-presenca"><i class="fas fa-clipboard-check w-5 text-center"></i> Minha presença</a>
+        <a href="#" data-tela="minhas-atividades" class="sidebar-link hidden flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium hover:bg-slate-800" id="menu-aluno-atividades"><i class="fas fa-download w-5 text-center"></i> Minhas atividades</a>
+        <a href="#" data-tela="suporte" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium hover:bg-slate-800"><i class="fas fa-headset w-5 text-center"></i> Suporte</a>
+      </nav>
+      <div class="p-4 border-t border-slate-700">
+        <div class="flex items-center gap-3">
+          <div id="user-avatar" class="w-9 h-9 rounded-full bg-primary-600 flex items-center justify-center text-white font-bold text-sm">A</div>
+          <div class="flex-1 min-w-0">
+            <p id="user-name" class="text-sm font-medium text-white truncate">Administrador</p>
+            <p id="user-role" class="text-xs text-slate-400 truncate">Assessoria Cristã</p>
+          </div>
+          <button onclick="fazerLogout()" class="text-slate-400 hover:text-white" title="Sair"><i class="fas fa-sign-out-alt"></i></button>
+        </div>
+      </div>
+    </aside>
+
+    <div id="sidebar-overlay" class="fixed inset-0 bg-black/50 z-20 hidden lg:hidden" onclick="toggleSidebar()"></div>
+
+    <div class="flex-1 lg:ml-64 min-h-screen flex flex-col">
+      <header class="bg-white border-b border-slate-200 sticky top-0 z-10 px-4 py-3 flex items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <button onclick="toggleSidebar()" class="lg:hidden p-2 rounded-lg hover:bg-slate-100"><i class="fas fa-bars text-slate-600"></i></button>
+          <div>
+            <h2 id="page-title" class="text-lg font-semibold text-slate-800">Dashboard</h2>
+            <p id="page-subtitle" class="text-xs text-slate-500">Visão geral da Escola Bíblica Dominical</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-3">
+          <div class="hidden sm:flex items-center gap-2 bg-slate-100 rounded-lg px-3 py-1.5 text-sm">
+            <i class="fas fa-church text-primary-600"></i>
+            <span id="congregacao-label">Todas as Congregações</span>
+          </div>
+        </div>
+      </header>
+      <main id="content" class="flex-1 p-4 md:p-6 overflow-auto"></main>
+    </div>
+  </div>
+
+  <!-- MODAL GENÉRICO -->
+  <div id="modal" class="fixed inset-0 z-50 hidden items-center justify-center modal-bg p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between p-5 border-b border-slate-100">
+        <h3 id="modal-title" class="text-lg font-semibold">Título</h3>
+        <button onclick="fecharModal()" class="p-2 hover:bg-slate-100 rounded-lg"><i class="fas fa-times text-slate-500"></i></button>
+      </div>
+      <div id="modal-body" class="p-5"></div>
+      <div id="modal-footer" class="p-5 border-t border-slate-100 flex justify-end gap-3"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="fixed bottom-6 right-6 bg-slate-900 text-white px-5 py-3 rounded-xl shadow-2xl transform translate-y-24 opacity-0 transition-all duration-300 z-50 flex items-center gap-3 max-w-sm">
+    <i id="toast-icon" class="fas fa-check-circle text-green-400"></i>
+    <span id="toast-msg">Mensagem</span>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="js/firebase-config.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

@@ -11,9 +11,6 @@ workflows:
       - name: Install Node dependencies
         script: |
           npm install
-      - name: Generate Android launcher and splash assets
-        script: |
-          npx capacitor-assets generate --android
       - name: Add Android platform
         script: |
           if [ ! -d android ]; then

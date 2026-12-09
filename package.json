@@ -6,7 +6,8 @@
   "scripts": {
     "android:add": "cap add android",
     "android:sync": "cap sync android",
-    "android:build:debug": "cd android && ./gradlew assembleDebug"
+    "android:build:debug": "cd android && ./gradlew assembleDebug",
+    "android:assets": "node scripts/generate-android-assets.cjs && npx capacitor-assets generate --android"
   },
   "dependencies": {
     "@capacitor/android": "^7.4.3",
@@ -15,6 +16,7 @@
   },
   "devDependencies": {
     "@capacitor/assets": "^3.0.5",
-    "@capacitor/cli": "^7.4.3"
+    "@capacitor/cli": "^7.4.3",
+    "sharp": "^0.34.2"
   }
 }

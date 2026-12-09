@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>AvivaEBD — IEAB | Sistema de Gestão da Escola Bíblica Dominical</title>
   <meta name="description" content="AvivaEBD / IEAB: sistema completo para gerenciar sua Escola Bíblica Dominical." />
   <script src="https://cdn.tailwindcss.com"></script>
@@ -33,6 +33,21 @@
     /* Responsivo PC / notebook / tablet / celular */
     html, body { max-width: 100%; overflow-x: hidden; }
     #content { max-width: 100%; }
+    /* Android: mantém o painel abaixo da barra de status do celular */
+    @media (max-width: 1023px) {
+      #app {
+        padding-top: max(env(safe-area-inset-top, 0px), 24px);
+        box-sizing: border-box;
+        min-height: 100dvh;
+      }
+      #app #sidebar {
+        top: max(env(safe-area-inset-top, 0px), 24px);
+        height: calc(100% - max(env(safe-area-inset-top, 0px), 24px));
+      }
+      #app #sidebar-overlay {
+        top: max(env(safe-area-inset-top, 0px), 24px);
+      }
+    }
     #content table { min-width: 480px; }
     #content .overflow-x-auto { -webkit-overflow-scrolling: touch; }
     @media (max-width: 640px) {

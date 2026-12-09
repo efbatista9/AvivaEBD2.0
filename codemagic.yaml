@@ -11,14 +11,14 @@ workflows:
       - name: Install Node dependencies
         script: |
           npm install
-      - name: Generate IEAB app icon and splash screen
-        script: |
-          npm run android:assets
       - name: Add Android platform
         script: |
           if [ ! -d android ]; then
             npx cap add android
           fi
+      - name: Generate IEAB app icon and splash screen
+        script: |
+          npm run android:assets
       - name: Synchronize web app and native plugins
         script: |
           npx cap sync android

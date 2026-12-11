@@ -780,14 +780,18 @@ function filtrarPorCongregacao(lista) {
     return lista;
   }
   let filtrada = lista.filter(item => item.congregacao === CURRENT_USER.congregacao);
-  if (CURRENT_USER.nivel === 'Professor' || CURRENT_USER.nivel === 'Professor(a)') {
-    filtrada = filtrada.filter(item =>
-      String(item.turmaId != null ? item.turmaId : item.turma) === String(CURRENT_USER.turmaId != null ? CURRENT_USER.turmaId : CURRENT_USER.turma)
-    );
+  if (CURRENT_USER.nivel === 'Professor') {
+    const turmaId = String(CURRENT_USER.turmaId || '');
+    const turmaNome = String(CURRENT_USER.turma || '');
+    filtrada = filtrada.filter(item => {
+      // Em cadastro de turma o vínculo está em "id"; nos demais registros está em "turma".
+      if (item.id != null && String(item.id) === turmaId && item.nome) return true;
+      if (item.turmaId != null) return String(item.turmaId) === turmaId;
+      return String(item.turma || '') === turmaNome;
+    });
   }
   return filtrada;
 }
-
 function setFiltroCongAdmin(nome) {
   FILTRO_CONG_ADMIN = nome || 'Todas';
   if (typeof mostrarTela === 'function') mostrarTela(currentTela || 'dashboard');

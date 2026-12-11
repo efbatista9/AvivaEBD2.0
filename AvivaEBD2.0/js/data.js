@@ -98,7 +98,7 @@ function salvarDB() {
     if (typeof toast === 'function') toast('Não foi possível salvar neste aparelho. Verifique o espaço disponível.', 'error');
     return false;
   }
-  if (typeof sincronizarNuvem === 'function' && typeof firebaseConfigOk === 'function' && firebaseConfigOk()) {
+  if (CURRENT_USER && CURRENT_USER.nivel === 'Administrador' && typeof sincronizarNuvem === 'function' && typeof firebaseConfigOk === 'function' && firebaseConfigOk()) {
     sincronizarNuvem().then(function(ok) {
       if (!ok) console.warn('Dados salvos localmente; sincronização com Firebase pendente.');
     }).catch(function(err) {
@@ -290,7 +290,7 @@ function mesclarAtividades(listaNuvem) {
 }
 
 /** Envia cadastros + chamadas para o Firestore */
-async function sincronizarNuvem() {
+async async function sincronizarNuvem() {
   if (syncEmAndamento) return false;
   if (typeof firebaseConfigOk === 'function' && !firebaseConfigOk()) {
     return false; // silencioso se ainda não configurou

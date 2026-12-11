@@ -432,6 +432,8 @@ async function sincronizarNuvem() {
     await pushConfigFirestore();
     await pushTodasChamadasFirestore();
     await pushTodasAtividadesFirestore();
+    // Mantém os documentos isolados por turma atualizados para os professores.
+    await publicarDadosSeparadosPorTurma();
     ultimaSync = new Date();
     syncEmAndamento = false;
     return true;

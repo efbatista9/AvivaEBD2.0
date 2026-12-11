@@ -74,6 +74,28 @@ const DEFAULT_DB = {
 let DB = JSON.parse(JSON.stringify(DEFAULT_DB));
 let CURRENT_USER = null;
 
+/**
+ * Persiste imediatamente no aparelho e solicita sincronização com o Firestore.
+ * Os formulários chamavam salvarDB(), mas a função não existia, impedindo os cadastros.
+ */
+function salvarDB() {
+  try {
+    localStorage.setItem('avivaebd_ieab_db', JSON.stringify(DB));
+  } catch (e) {
+    console.error('Não foi possível salvar os dados localmente:', e);
+    if (typeof toast === 'function') toast('Não foi possível salvar neste aparelho. Verifique o espaço disponível.', 'error');
+    return false;
+  }
+  if (typeof sincronizarNuvem === 'function' && typeof firebaseConfigOk === 'function' && firebaseConfigOk()) {
+    sincronizarNuvem().then(function(ok) {
+      if (!ok) console.warn('Dados salvos localmente; sincronização com Firebase pendente.');
+    }).catch(function(err) {
+      console.warn('Sincronização pendente:', err);
+    });
+  }
+  return true;
+}
+
 // === FIREBASE FIRESTORE — sincronização Admin ↔ Congregações ===
 // Documentos: avivaebd/config (cadastros) + coleção avivaebd_chamadas (chamadas)
 let ultimaSync = null;

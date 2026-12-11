@@ -1172,7 +1172,7 @@ function exportarChamadaPDF() {
   doc.text('Gerado por AvivaEBD / IEAB em ' + new Date().toLocaleString('pt-BR'), 105, 290, { align: 'center' });
 
   const nomeArq = 'Presenca_' + (turma ? turma.nome.replace(/\s/g, '_') : 'Turma') + '_' + dataStr.replace(/\//g, '-') + '.pdf';
-  doc.save(nomeArq);
+  salvarPDFComCompatibilidade(doc, nomeArq);
   toast('PDF exportado com alunos e visitantes!', 'success');
 }
 
@@ -1633,7 +1633,7 @@ function gerarCertificado() {
     doc.setFontSize(7);
     doc.text('AVIVAEBD  —  Sistema de Gestão da Escola Bíblica Dominical  —  IEAB  —  Com visão de Reino', W / 2, H - 14.5, { align: 'center' });
 
-    doc.save(`Certificado_${aluno.nome.replace(/\s/g, '_')}_AvivaEBD.pdf`);
+    salvarPDFComCompatibilidade(doc, `Certificado_${aluno.nome.replace(/\s/g, '_')}_AvivaEBD.pdf`);
     toast('Certificado elegante gerado com sucesso!', 'success');
   };
 
@@ -1835,7 +1835,11 @@ async function enviarCartaoWhatsApp(dataUrl, nome, telefone, congregacao) {
   const fileName = `Parabens_${nome.replace(/\s+/g, '_')}_IEAB.png`;
   const file = dataURLtoFile(dataUrl, fileName);
 
-  // Tenta compartilhar direto (funciona bem no celular)
+  try {
+    if (await compartilharCartaoNoAndroid(dataUrl, fileName, 'Cartão de Aniversário - IEAB', mensagem)) {
+      toast('Cartão preparado para compartilhar.', 'success'); return;
+    }
+  } catch (e) { console.warn('Compartilhamento Android:', e); }
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try {
       await navigator.share({
@@ -1995,6 +1999,11 @@ async function enviarCartaoFaltaWhatsApp(dataUrl, nome, telefone, congregacao) {
   const fileName = `Incentivo_${nome.replace(/\s+/g, '_')}_IEAB.png`;
   const file = dataURLtoFile(dataUrl, fileName);
 
+  try {
+    if (await compartilharCartaoNoAndroid(dataUrl, fileName, 'Cartão de Incentivo - IEAB', mensagem)) {
+      toast('Cartão preparado para compartilhar.', 'success'); return;
+    }
+  } catch (e) { console.warn('Compartilhamento Android:', e); }
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try {
       await navigator.share({
@@ -2485,7 +2494,43 @@ function gerarPDFEncerramentoPeriodo(ano) {
   }
 
   rodape();
-  doc.save('relatorio-encerramento-' + anoRef + '-avivaebd.pdf');
+  salvarPDFComCompatibilidade(doc, 'relatorio-encerramento-' + anoRef + '-avivaebd.pdf');
+  return true;
+}
+
+async function salvarArquivoAndroid(nome, base64, mimeType) {
+  const plugins = window.Capacitor && window.Capacitor.Plugins;
+  const fs = plugins && plugins.Filesystem;
+  if (!fs || !window.Capacitor.isNativePlatform || !window.Capacitor.isNativePlatform()) return false;
+  const resultado = await fs.writeFile({ path: 'AvivaEBD/' + nome, data: base64, directory: 'DOCUMENTS', recursive: true });
+  return resultado && resultado.uri ? resultado.uri : true;
+}
+async function salvarPDFComCompatibilidade(doc, nome) {
+  try {
+    const plugins = window.Capacitor && window.Capacitor.Plugins;
+    if (plugins && plugins.Filesystem && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
+      const dataUri = doc.output('datauristring');
+      await salvarArquivoAndroid(nome, dataUri.substring(dataUri.indexOf(',') + 1), 'application/pdf');
+      toast('PDF salvo em Documentos/AvivaEBD no aparelho.', 'success');
+    } else { doc.save(nome); toast('PDF gerado.', 'success'); }
+  } catch (e) { console.error('Salvar PDF:', e); toast('Falha ao salvar PDF: ' + (e.message || 'erro'), 'error'); }
+}
+async function salvarExcelComCompatibilidade(wb, nome) {
+  try {
+    const plugins = window.Capacitor && window.Capacitor.Plugins;
+    if (plugins && plugins.Filesystem && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
+      await salvarArquivoAndroid(nome, XLSX.write(wb, { bookType: 'xlsx', type: 'base64' }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      toast('Excel salvo em Documentos/AvivaEBD no aparelho.', 'success');
+    } else { XLSX.writeFile(wb, nome); toast('Excel gerado.', 'success'); }
+  } catch (e) { console.error('Salvar Excel:', e); toast('Falha ao salvar Excel: ' + (e.message || 'erro'), 'error'); }
+}
+async function compartilharCartaoNoAndroid(dataUrl, fileName, title, message) {
+  const plugins = window.Capacitor && window.Capacitor.Plugins;
+  const fs = plugins && plugins.Filesystem, share = plugins && plugins.Share;
+  if (!fs || !share || !window.Capacitor.isNativePlatform || !window.Capacitor.isNativePlatform()) return false;
+  const resultado = await fs.writeFile({ path: 'AvivaEBD/' + fileName, data: dataUrl.substring(dataUrl.indexOf(',') + 1), directory: 'CACHE', recursive: true });
+  if (!resultado || !resultado.uri) throw new Error('Não foi possível preparar a imagem.');
+  await share.share({ title, text: message, files: [resultado.uri], dialogTitle: 'Compartilhar cartão' });
   return true;
 }
 
@@ -2496,27 +2541,27 @@ function exportarPDFAlunos() {
   doc.setFontSize(10); doc.text(new Date().toLocaleString('pt-BR') + ' • ' + lista.length + ' registros', 14, 26);
   let y = 36; doc.setFont(undefined,'bold'); doc.text('Nome',14,y); doc.text('Turma',70,y); doc.text('Congregação',110,y); doc.text('Pontos',155,y); doc.setFont(undefined,'normal'); y+=7;
   lista.forEach(a => { if(y>280){doc.addPage();y=20;} doc.text(String(a.nome).substring(0,28),14,y); doc.text(String(a.turma).substring(0,18),70,y); doc.text(a.congregacao,110,y); doc.text(String(a.pontos),155,y); y+=7; });
-  doc.save('Alunos_AvivaEBD.pdf'); toast('PDF baixado!','success');
+  salvarPDFComCompatibilidade(doc, 'Alunos_AvivaEBD.pdf'); toast('PDF baixado!','success');
 }
 function exportarPDFTurmas() {
   const { jsPDF } = window.jspdf; const doc = new jsPDF();
   const lista = filtrarPorCongregacao(DB.turmas);
   doc.setFontSize(16); doc.text('AvivaEBD / IEAB — Turmas', 14, 18); let y=30;
   lista.forEach(t => { doc.text(`${t.nome} | ${t.departamento} | ${t.congregacao}`,14,y); y+=8; });
-  doc.save('Turmas_AvivaEBD.pdf'); toast('PDF baixado!','success');
+  salvarPDFComCompatibilidade(doc, 'Turmas_AvivaEBD.pdf'); toast('PDF baixado!','success');
 }
 
 function exportarExcelAlunos() {
   const lista = filtrarPorCongregacao(DB.alunos);
   const data = lista.map(a => ({ Nome:a.nome, Turma:a.turma, Congregação:a.congregacao, Idade:a.idade, Telefone:a.telefone, Pontos:a.pontos, Faltas:a.faltas }));
   const ws = XLSX.utils.json_to_sheet(data); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Alunos');
-  XLSX.writeFile(wb,'Alunos_AvivaEBD.xlsx'); toast('Excel baixado!','success');
+  salvarExcelComCompatibilidade(wb, 'Alunos_AvivaEBD.xlsx'); toast('Excel baixado!','success');
 }
 function exportarExcelColab() {
   const lista = filtrarPorCongregacao(DB.colaboradores);
   const data = lista.map(c => ({ Nome:c.nome, Função:c.funcao, Turma:c.turma, Congregação:c.congregacao, Telefone:c.telefone }));
   const ws = XLSX.utils.json_to_sheet(data); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Colaboradores');
-  XLSX.writeFile(wb,'Colaboradores_AvivaEBD.xlsx'); toast('Excel baixado!','success');
+  salvarExcelComCompatibilidade(wb, 'Colaboradores_AvivaEBD.xlsx'); toast('Excel baixado!','success');
 }
 
 function renderWhatsApp(el) {

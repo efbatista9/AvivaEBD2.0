@@ -7,9 +7,15 @@ service cloud.firestore {
     function isAdmin() {
       return signedIn() && request.auth.token.email == 'admin@ieab.com';
     }
+    function professorDoDocumento(turmaId) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/avivaebd_usuarios/$(request.auth.uid))
+        && get(/databases/$(database)/documents/avivaebd_usuarios/$(request.auth.uid)).data.ativo == true
+        && get(/databases/$(database)/documents/avivaebd_usuarios/$(request.auth.uid)).data.nivel == 'Professor'
+        && get(/databases/$(database)/documents/avivaebd_usuarios/$(request.auth.uid)).data.turmaId == turmaId;
+    }
 
-    // O modelo atual mantém os cadastros de várias congregações em um documento.
-    // Por segurança, somente a Assessoria pode ler/gravar até a migração por turma.
+    // Dados legados com várias congregações: somente a Assessoria.
     match /avivaebd/{document=**} {
       allow read, write: if isAdmin();
     }
@@ -20,14 +26,28 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
-    // Perfil individual: o próprio usuário pode consultar apenas seu perfil.
-    // Somente a Assessoria pode criar, editar ou remover perfis.
+    // Perfil individual: leitura pelo próprio usuário; gestão exclusiva da Assessoria.
     match /avivaebd_usuarios/{uid} {
-      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow get: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow list: if isAdmin();
       allow create, update, delete: if isAdmin();
     }
 
-    // Bloqueia documentos/coleções não previstos acima.
+    // Documento principal da turma e seus registros subordinados.
+    match /avivaebd_turmas/{turmaId} {
+      allow get: if isAdmin() || professorDoDocumento(turmaId);
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin() || professorDoDocumento(turmaId);
+
+      match /chamadas/{chamadaId} {
+        allow read, write: if isAdmin() || professorDoDocumento(turmaId);
+      }
+      match /atividades/{atividadeId} {
+        allow read, write: if isAdmin() || professorDoDocumento(turmaId);
+      }
+    }
+
+    // Bloqueia qualquer caminho não explicitamente autorizado.
     match /{document=**} {
       allow read, write: if false;
     }

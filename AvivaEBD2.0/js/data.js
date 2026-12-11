@@ -357,6 +357,21 @@ async function carregarDadosDaTurmaProfessor(perfil) {
   DB.visitantes = Array.isArray(dados.visitantes) ? dados.visitantes : [];
   DB.chamadas = Array.isArray(dados.chamadas) ? dados.chamadas : [];
   DB.atividadesAluno = Array.isArray(dados.atividadesAluno) ? dados.atividadesAluno : [];
+  // Chamadas/atividades gravadas após a publicação ficam em subcoleções da turma.
+  const [chSnap, atSnap] = await Promise.all([
+    ref.collection('chamadas').get(),
+    ref.collection('atividades').get()
+  ]);
+  if (!chSnap.empty) {
+    const mapa = new Map(DB.chamadas.map(ch => [chamadaDocId(ch), ch]));
+    chSnap.forEach(doc => mapa.set(doc.id, doc.data()));
+    DB.chamadas = Array.from(mapa.values());
+  }
+  if (!atSnap.empty) {
+    const mapaAt = new Map(DB.atividadesAluno.map(atv => [String(atv.id), atv]));
+    atSnap.forEach(doc => mapaAt.set(doc.id, doc.data()));
+    DB.atividadesAluno = Array.from(mapaAt.values());
+  }
   DB.nextIds = Object.assign(DB.nextIds || {}, dados.nextIds || {});
   DB.congregacoes = [{ id: 1, nome: perfil.congregacao, status: 'Ativa' }];
   localStorage.setItem('avivaebd_ieab_db', JSON.stringify(DB));

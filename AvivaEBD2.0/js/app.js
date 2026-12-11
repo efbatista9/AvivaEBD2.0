@@ -186,41 +186,78 @@ function concluirLogin(user) {
 
 async function fazerLogin() {
   const email = (document.getElementById('login-email').value || '').trim().toLowerCase();
-  const senha = (document.getElementById('login-senha').value || '');
+  const senha = document.getElementById('login-senha').value || '';
   const btn = document.querySelector('#login-screen button[onclick*="fazerLogin"]');
-  if (btn) { btn.disabled = true; }
+  if (btn) btn.disabled = true;
 
   try {
-    // 1) Usuário da equipe (Admin / congregação)
-    let user = (DB.usuarios || []).find(function(u) {
-      return u.email.toLowerCase() === email && u.senha === senha;
-    });
-
-    // 2) Aluno: senha padrão aluno123 + nome@ieab.com
-    if (!user && senha === 'aluno123') {
-      let aluno = buscarAlunoPorEmail(email);
-      // Se não achou na lista local, busca na nuvem (Firebase) e tenta de novo
-      if (!aluno && typeof puxarNuvem === 'function' && typeof firebaseConfigOk === 'function' && firebaseConfigOk()) {
-        toast('Buscando aluno no Firebase...', 'info');
-        try { await puxarNuvem(); } catch (e) { console.warn(e); }
-        aluno = buscarAlunoPorEmail(email);
-      }
-      if (aluno) user = montarUserAluno(aluno, email);
-    }
-
-    if (!user) {
-      toast('E-mail ou senha incorretos. Aluno: nomecompleto@ieab.com / aluno123', 'error');
+    if (!email || !senha) {
+      toast('Informe e-mail e senha.', 'error');
       return;
     }
-    concluirLogin(user);
+    if (typeof firebase === 'undefined' || !firebase.apps.length || typeof firebase.auth !== 'function') {
+      toast('Serviço de autenticação indisponível. Verifique sua conexão.', 'error');
+      return;
+    }
+
+    // Contas administrativas e de professores devem existir no Firebase Authentication.
+    const cred = await firebase.auth().signInWithEmailAndPassword(email, senha);
+    const authUser = cred.user;
+    if (!authUser || !authUser.email) throw new Error('Conta Firebase sem e-mail válido.');
+
+    if (authUser.email.toLowerCase() === 'admin@ieab.com') {
+      concluirLogin({
+        id: authUser.uid,
+        uid: authUser.uid,
+        nome: 'Assessoria Cristã',
+        email: authUser.email,
+        nivel: 'Administrador',
+        congregacao: 'Todas',
+        authProvider: 'firebase'
+      });
+      return;
+    }
+
+    // Perfil individual: documento avivaebd_usuarios/{UID}, criado pela Assessoria.
+    const perfilSnap = await firebase.firestore().collection('avivaebd_usuarios').doc(authUser.uid).get();
+    if (!perfilSnap.exists) {
+      await firebase.auth().signOut();
+      toast('Conta autenticada, mas ainda sem perfil de acesso. Peça à Assessoria para vincular sua turma.', 'error');
+      return;
+    }
+    const perfil = perfilSnap.data() || {};
+    if (!perfil.ativo || !perfil.turmaId || !perfil.turma || !perfil.congregacao) {
+      await firebase.auth().signOut();
+      toast('Perfil de professor incompleto ou desativado. Procure a Assessoria.', 'error');
+      return;
+    }
+
+    // O banco atual ainda concentra várias turmas em um documento compartilhado.
+    // Bloqueio intencional: não permitir que uma conta de professor leia outras turmas.
+    await firebase.auth().signOut();
+    toast('Seu perfil está cadastrado. O acesso à turma será liberado após a separação segura dos dados no Firestore.', 'error');
+  } catch (e) {
+    console.error('Falha no login Firebase:', e);
+    const msg = e && e.code === 'auth/invalid-credential'
+      ? 'E-mail ou senha incorretos.'
+      : e && e.code === 'auth/network-request-failed'
+        ? 'Sem conexão com a internet. Tente novamente.'
+        : 'Não foi possível entrar. Confira o cadastro no Firebase Authentication.';
+    toast(msg, 'error');
   } finally {
-    if (btn) { btn.disabled = false; }
+    if (btn) btn.disabled = false;
   }
 }
 
-
-function fazerLogout() {
+async function fazerLogout() {
   CURRENT_USER = null;
+  try {
+    if (typeof firebase !== 'undefined' && firebase.apps.length && firebase.auth) {
+      await firebase.auth().signOut();
+    }
+  } catch (e) { console.warn('Logout Firebase:', e); }
+  if (typeof unsubConfig === 'function') { try { unsubConfig(); } catch (e) {} }
+  if (typeof unsubChamadas === 'function') { try { unsubChamadas(); } catch (e) {} }
   document.getElementById('app').classList.add('hidden');
   document.getElementById('login-screen').classList.remove('hidden');
   toast('Sessão encerrada', 'info');
@@ -2014,32 +2051,23 @@ function renderFiliais(el) {
 }
 
 function renderUsuarios(el) {
-  // Apenas Administrador (Assessoria Cristã) acessa esta tela
   if (!CURRENT_USER || CURRENT_USER.nivel !== 'Administrador') {
-    el.innerHTML = `<div class="bg-white rounded-xl shadow-sm border p-8 text-center">
-      <i class="fas fa-lock text-4xl text-slate-300 mb-4"></i>
-      <h3 class="font-semibold text-lg text-slate-700">Acesso restrito</h3>
-      <p class="text-sm text-slate-500 mt-2">Somente a Assessoria Cristã (Administrador) pode visualizar usuários e senhas.</p>
-    </div>`;
+    el.innerHTML = '<div class="bg-white rounded-xl border p-6 text-center">Acesso restrito à Assessoria Cristã.</div>';
     return;
   }
-  el.innerHTML = `<div class="grid grid-cols-1 lg:grid-cols-3 gap-6"><div class="lg:col-span-2">
-  <h3 class="font-semibold mb-4">Usuários do Sistema</h3>
-  ${table(['Nome','E-mail','Nível','Congregação','Senha'], DB.usuarios.map(u=>[
-    `<b>${u.nome}</b>`,
-    u.email,
-    `<span class="px-2 py-0.5 rounded-full text-xs bg-primary-50 text-primary-700">${u.nivel}</span>`,
-    u.congregacao,
-    `<code class="bg-slate-100 px-2 py-0.5 rounded text-xs">${u.senha}</code>`
-  ]))}
-  <div class="mt-4 bg-amber-50 border border-amber-200 rounded-lg p-4 text-sm text-amber-900">
-    <p class="font-medium mb-1"><i class="fas fa-shield-alt mr-1"></i> Visível apenas para Assessoria Cristã</p>
-    <p class="text-xs">As senhas dos demais usuários só aparecem nesta tela para o Administrador. Cada congregação e demais níveis veem apenas o próprio acesso após o login.</p>
-  </div>
-  </div>
-  <div class="bg-white rounded-xl shadow-sm border p-5"><h3 class="font-semibold mb-4">Níveis de Permissão</h3>
-  ${DB.niveisPermissao.map(n=>`<div class="p-3 rounded-lg bg-slate-50 mb-2"><p class="font-medium text-sm text-primary-800">${n.nivel}</p><p class="text-xs text-slate-500">${n.desc}</p></div>`).join('')}
-  </div></div>`;
+  el.innerHTML = `<div class="bg-white rounded-xl shadow-sm border p-5 space-y-4">
+    <div><h3 class="font-semibold text-lg">Acessos individuais dos professores</h3>
+    <p class="text-sm text-slate-600 mt-1">As contas agora são autenticadas pelo Firebase. Não armazenamos nem exibimos senhas dentro do aplicativo.</p></div>
+    <ol class="list-decimal pl-5 space-y-2 text-sm text-slate-700">
+      <li>Crie a conta do professor em Firebase Console → Authentication → Users → Add user.</li>
+      <li>Copie o UID da conta criada.</li>
+      <li>Após a implantação da separação segura por turma, vincule o UID à turma e congregação no cadastro de acesso.</li>
+    </ol>
+    <div class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+      <b>Proteção ativa:</b> contas que não sejam da Assessoria não recebem acesso ao banco geral. A liberação dos professores depende da migração dos dados para documentos separados por turma e das regras de segurança correspondentes.
+    </div>
+    <p class="text-xs text-slate-500">Conta administrativa principal: admin@ieab.com</p>
+  </div>`;
 }
 
 function renderExportar(el) {

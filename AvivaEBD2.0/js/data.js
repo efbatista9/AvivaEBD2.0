@@ -406,18 +406,41 @@ async function escutarDadosTurmaProfessor() {
   const ref = referenciaTurmaProfessor();
   if (!ref) return;
   if (unsubConfig) { try { unsubConfig(); } catch (e) {} }
-  unsubConfig = ref.onSnapshot(async snap => {
-    if (!snap.exists) return;
+  if (unsubChamadas) { try { unsubChamadas(); } catch (e) {} }
+
+  unsubConfig = ref.onSnapshot(snap => {
+    if (!snap.exists || !CURRENT_USER) return;
     const dados = snap.data() || {};
+    if (String(dados.turmaId) !== String(CURRENT_USER.turmaId) ||
+        dados.congregacao !== CURRENT_USER.congregacao) return;
     DB.turmas = dados.turma ? [dados.turma] : [];
-    DB.alunos = dados.alunos || [];
-    DB.colaboradores = dados.colaboradores || [];
-    DB.visitantes = dados.visitantes || [];
-    DB.chamadas = dados.chamadas || [];
-    DB.atividadesAluno = dados.atividadesAluno || [];
-    localStorage.setItem('avivaebd_ieab_db', JSON.stringify(DB));
+    DB.alunos = Array.isArray(dados.alunos) ? dados.alunos : [];
+    DB.colaboradores = Array.isArray(dados.colaboradores) ? dados.colaboradores : [];
+    DB.visitantes = Array.isArray(dados.visitantes) ? dados.visitantes : [];
+    DB.chamadas = Array.isArray(dados.chamadas) ? dados.chamadas : [];
+    DB.atividadesAluno = Array.isArray(dados.atividadesAluno) ? dados.atividadesAluno : [];
+    try { localStorage.setItem('avivaebd_ieab_db', JSON.stringify(DB)); } catch (e) {}
     if (typeof mostrarTela === 'function' && CURRENT_USER) mostrarTela(currentTela || 'dashboard');
   }, err => console.warn('Escuta turma', err));
+
+  // Atualização em tempo real das chamadas e atividades gravadas nas subcoleções.
+  unsubChamadas = ref.collection('chamadas').onSnapshot(chSnap => {
+    if (!CURRENT_USER || CURRENT_USER.nivel !== 'Professor') return;
+    const mapa = new Map((DB.chamadas || []).map(ch => [chamadaDocId(ch), ch]));
+    chSnap.forEach(doc => mapa.set(doc.id, doc.data()));
+    DB.chamadas = Array.from(mapa.values());
+    try { localStorage.setItem('avivaebd_ieab_db', JSON.stringify(DB)); } catch (e) {}
+    if (typeof mostrarTela === 'function') mostrarTela(currentTela || 'dashboard');
+  }, err => console.warn('Escuta chamadas da turma', err));
+
+  ref.collection('atividades').onSnapshot(atSnap => {
+    if (!CURRENT_USER || CURRENT_USER.nivel !== 'Professor') return;
+    const mapa = new Map((DB.atividadesAluno || []).map(atv => [String(atv.id), atv]));
+    atSnap.forEach(doc => mapa.set(doc.id, doc.data()));
+    DB.atividadesAluno = Array.from(mapa.values());
+    try { localStorage.setItem('avivaebd_ieab_db', JSON.stringify(DB)); } catch (e) {}
+    if (typeof mostrarTela === 'function') mostrarTela(currentTela || 'dashboard');
+  }, err => console.warn('Escuta atividades da turma', err));
 }
 
 /** Envia cadastros + chamadas para o Firestore */

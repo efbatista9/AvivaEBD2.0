@@ -217,8 +217,16 @@ async function fazerLogin() {
       }
     }
 
-    if (typeof firebase === 'undefined' || !firebase.apps.length || typeof firebase.auth !== 'function') {
-      toast('Serviço de autenticação indisponível. Verifique sua conexão.', 'error');
+    // Inicializa o Firebase antes de verificar o Auth.
+    // O SDK pode estar carregado, mas firebase.apps ainda vazio até initFirebaseAviva().
+    const firebaseDisponivel =
+      typeof firebase !== 'undefined' &&
+      typeof firebase.auth === 'function' &&
+      typeof initFirebaseAviva === 'function' &&
+      initFirebaseAviva();
+
+    if (!firebaseDisponivel) {
+      toast('Não foi possível inicializar o Firebase. Verifique a internet e tente novamente.', 'error');
       return;
     }
 

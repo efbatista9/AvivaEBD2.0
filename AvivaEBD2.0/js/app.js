@@ -161,7 +161,13 @@ function concluirLogin(user) {
     }
   };
 
-  if (typeof puxarNuvem === 'function') {
+  if (user.nivel === 'Professor') {
+    // Professor já recebeu somente o documento de sua turma no login.
+    if (typeof escutarDadosTurmaProfessor === 'function') {
+      escutarDadosTurmaProfessor().catch(function(e) { console.warn('Escuta da turma:', e); });
+    }
+    go();
+  } else if (typeof puxarNuvem === 'function') {
     toast('Sincronizando dados...', 'info');
     puxarNuvem().then(function() {
       if (typeof iniciarEscutaFirestore === 'function') iniciarEscutaFirestore();

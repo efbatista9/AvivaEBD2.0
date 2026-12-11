@@ -116,6 +116,7 @@ let syncEmAndamento = false;
 let firebasePronto = false;
 let firestoreDb = null;
 let unsubChamadas = null;
+let unsubAtividades = null;
 let unsubConfig = null;
 
 function initFirebaseAviva() {
@@ -407,6 +408,7 @@ async function escutarDadosTurmaProfessor() {
   if (!ref) return;
   if (unsubConfig) { try { unsubConfig(); } catch (e) {} }
   if (unsubChamadas) { try { unsubChamadas(); } catch (e) {} }
+  if (unsubAtividades) { try { unsubAtividades(); } catch (e) {} }
 
   unsubConfig = ref.onSnapshot(snap => {
     if (!snap.exists || !CURRENT_USER) return;
@@ -433,7 +435,7 @@ async function escutarDadosTurmaProfessor() {
     if (typeof mostrarTela === 'function') mostrarTela(currentTela || 'dashboard');
   }, err => console.warn('Escuta chamadas da turma', err));
 
-  ref.collection('atividades').onSnapshot(atSnap => {
+  unsubAtividades = ref.collection('atividades').onSnapshot(atSnap => {
     if (!CURRENT_USER || CURRENT_USER.nivel !== 'Professor') return;
     const mapa = new Map((DB.atividadesAluno || []).map(atv => [String(atv.id), atv]));
     atSnap.forEach(doc => mapa.set(doc.id, doc.data()));

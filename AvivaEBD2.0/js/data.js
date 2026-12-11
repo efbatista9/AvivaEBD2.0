@@ -98,12 +98,13 @@ function salvarDB() {
     if (typeof toast === 'function') toast('Não foi possível salvar neste aparelho. Verifique o espaço disponível.', 'error');
     return false;
   }
-  if (CURRENT_USER && CURRENT_USER.nivel === 'Administrador' && typeof sincronizarNuvem === 'function' && typeof firebaseConfigOk === 'function' && firebaseConfigOk()) {
-    sincronizarNuvem().then(function(ok) {
-      if (!ok) console.warn('Dados salvos localmente; sincronização com Firebase pendente.');
-    }).catch(function(err) {
-      console.warn('Sincronização pendente:', err);
-    });
+  if (CURRENT_USER && typeof firebaseConfigOk === 'function' && firebaseConfigOk()) {
+    const tarefa = CURRENT_USER.nivel === 'Administrador'
+      ? sincronizarNuvem()
+      : (CURRENT_USER.nivel === 'Professor' ? salvarDadosDaTurmaProfessor() : Promise.resolve(false));
+    Promise.resolve(tarefa).then(function(ok) {
+      if (!ok) console.warn('Dados salvos localmente; sincronização remota pendente.');
+    }).catch(function(err) { console.warn('Sincronização pendente:', err); });
   }
   return true;
 }
@@ -191,12 +192,17 @@ async function pushChamadaFirestore(ch) {
   if (!initFirebaseAviva() || !firestoreDb || !ch) return false;
   const id = chamadaDocId(ch);
   const doc = {
-    ...ch,
-    id: id,
-    avivaebd: true,
+    ...ch, id, avivaebd: true,
     atualizadoEm: new Date().toISOString(),
     atualizadoPor: (CURRENT_USER && CURRENT_USER.nome) || 'sistema'
   };
+  if (CURRENT_USER && CURRENT_USER.nivel === 'Professor') {
+    const turmaRef = referenciaTurmaProfessor();
+    if (!turmaRef || String(ch.turmaId) !== String(CURRENT_USER.turmaId)) return false;
+    await turmaRef.collection('chamadas').doc(id).set(doc, { merge: true });
+    return true;
+  }
+  if (!CURRENT_USER || CURRENT_USER.nivel !== 'Administrador') return false;
   await firestoreDb.collection('avivaebd_chamadas').doc(id).set(doc, { merge: true });
   return true;
 }
@@ -250,6 +256,15 @@ function mesclarChamadas(listaNuvem) {
 async function pushAtividadeFirestore(atv) {
   if (!initFirebaseAviva() || !firestoreDb || !atv) return false;
   const id = String(atv.id);
+  if (CURRENT_USER && CURRENT_USER.nivel === 'Professor') {
+    const ref = referenciaTurmaProfessor();
+    if (!ref) return false;
+    const aluno = (DB.alunos || []).find(a => String(a.id) === String(atv.alunoId));
+    if (!aluno || aluno.turma !== CURRENT_USER.turma || aluno.congregacao !== CURRENT_USER.congregacao) return false;
+    await ref.collection('atividades').doc(id).set({ ...atv, avivaebd: true }, { merge: true });
+    return true;
+  }
+  if (!CURRENT_USER || CURRENT_USER.nivel !== 'Administrador') return false;
   await firestoreDb.collection('avivaebd_atividades').doc(id).set({ ...atv, avivaebd: true }, { merge: true });
   return true;
 }
@@ -287,6 +302,107 @@ function mesclarAtividades(listaNuvem) {
     if (tN >= tL) map[id] = a;
   });
   DB.atividadesAluno = Object.keys(map).map(function(k) { return map[k]; });
+}
+
+
+/**
+ * Dados de professor são isolados em avivaebd_turmas/{turmaId}.
+ * A conta só pode ler/gravar o documento cuja turma consta no próprio perfil.
+ */
+function referenciaTurmaProfessor() {
+  if (!CURRENT_USER || CURRENT_USER.nivel !== 'Professor' || !CURRENT_USER.turmaId) return null;
+  if (!initFirebaseAviva() || !firestoreDb) return null;
+  return firestoreDb.collection('avivaebd_turmas').doc(String(CURRENT_USER.turmaId));
+}
+
+function payloadDaTurmaAtual() {
+  const turma = (DB.turmas || []).find(t => String(t.id) === String(CURRENT_USER.turmaId));
+  return {
+    avivaebd: true,
+    turmaId: String(CURRENT_USER.turmaId),
+    turma: turma || { id: CURRENT_USER.turmaId, nome: CURRENT_USER.turma },
+    congregacao: CURRENT_USER.congregacao,
+    alunos: (DB.alunos || []).filter(a => a.congregacao === CURRENT_USER.congregacao && a.turma === CURRENT_USER.turma),
+    colaboradores: (DB.colaboradores || []).filter(c => c.congregacao === CURRENT_USER.congregacao && c.turma === CURRENT_USER.turma),
+    visitantes: (DB.visitantes || []).filter(v => v.congregacao === CURRENT_USER.congregacao && v.turma === CURRENT_USER.turma),
+    chamadas: (DB.chamadas || []).filter(ch => String(ch.turmaId) === String(CURRENT_USER.turmaId)),
+    atividadesAluno: (DB.atividadesAluno || []).filter(atv => {
+      const aluno = (DB.alunos || []).find(a => String(a.id) === String(atv.alunoId));
+      return !!aluno && aluno.turma === CURRENT_USER.turma && aluno.congregacao === CURRENT_USER.congregacao;
+    }),
+    nextIds: DB.nextIds || {},
+    atualizadoEm: new Date().toISOString()
+  };
+}
+
+async function salvarDadosDaTurmaProfessor() {
+  const ref = referenciaTurmaProfessor();
+  if (!ref) return false;
+  await ref.set(payloadDaTurmaAtual(), { merge: true });
+  return true;
+}
+
+async function carregarDadosDaTurmaProfessor(perfil) {
+  if (!initFirebaseAviva() || !firestoreDb || !perfil || !perfil.turmaId) return false;
+  const ref = firestoreDb.collection('avivaebd_turmas').doc(String(perfil.turmaId));
+  const snap = await ref.get();
+  if (!snap.exists) throw new Error('Dados desta turma ainda não foram publicados pela Assessoria.');
+  const dados = snap.data() || {};
+  if (String(dados.turmaId) !== String(perfil.turmaId) || dados.congregacao !== perfil.congregacao) {
+    throw new Error('Os dados publicados não correspondem ao vínculo deste professor.');
+  }
+  DB.turmas = dados.turma ? [dados.turma] : [];
+  DB.alunos = Array.isArray(dados.alunos) ? dados.alunos : [];
+  DB.colaboradores = Array.isArray(dados.colaboradores) ? dados.colaboradores : [];
+  DB.visitantes = Array.isArray(dados.visitantes) ? dados.visitantes : [];
+  DB.chamadas = Array.isArray(dados.chamadas) ? dados.chamadas : [];
+  DB.atividadesAluno = Array.isArray(dados.atividadesAluno) ? dados.atividadesAluno : [];
+  DB.nextIds = Object.assign(DB.nextIds || {}, dados.nextIds || {});
+  DB.congregacoes = [{ id: 1, nome: perfil.congregacao, status: 'Ativa' }];
+  localStorage.setItem('avivaebd_ieab_db', JSON.stringify(DB));
+  return true;
+}
+
+async function publicarDadosSeparadosPorTurma() {
+  if (!CURRENT_USER || CURRENT_USER.nivel !== 'Administrador' || !initFirebaseAviva() || !firestoreDb) {
+    throw new Error('Somente a Assessoria autenticada pode publicar os dados.');
+  }
+  for (const turma of (DB.turmas || [])) {
+    const nome = turma.nome;
+    const cong = turma.congregacao;
+    const alunos = (DB.alunos || []).filter(a => a.turma === nome && a.congregacao === cong);
+    const ids = new Set(alunos.map(a => String(a.id)));
+    const payload = {
+      avivaebd: true, turmaId: String(turma.id), turma: turma,
+      congregacao: cong, alunos,
+      colaboradores: (DB.colaboradores || []).filter(c => c.turma === nome && c.congregacao === cong),
+      visitantes: (DB.visitantes || []).filter(v => v.turma === nome && v.congregacao === cong),
+      chamadas: (DB.chamadas || []).filter(ch => String(ch.turmaId) === String(turma.id)),
+      atividadesAluno: (DB.atividadesAluno || []).filter(atv => ids.has(String(atv.alunoId))),
+      nextIds: DB.nextIds || {}, atualizadoEm: new Date().toISOString()
+    };
+    await firestoreDb.collection('avivaebd_turmas').doc(String(turma.id)).set(payload, { merge: true });
+  }
+  return true;
+}
+
+async function escutarDadosTurmaProfessor() {
+  if (!CURRENT_USER || CURRENT_USER.nivel !== 'Professor' || !firestoreDb) return;
+  const ref = referenciaTurmaProfessor();
+  if (!ref) return;
+  if (unsubConfig) { try { unsubConfig(); } catch (e) {} }
+  unsubConfig = ref.onSnapshot(async snap => {
+    if (!snap.exists) return;
+    const dados = snap.data() || {};
+    DB.turmas = dados.turma ? [dados.turma] : [];
+    DB.alunos = dados.alunos || [];
+    DB.colaboradores = dados.colaboradores || [];
+    DB.visitantes = dados.visitantes || [];
+    DB.chamadas = dados.chamadas || [];
+    DB.atividadesAluno = dados.atividadesAluno || [];
+    localStorage.setItem('avivaebd_ieab_db', JSON.stringify(DB));
+    if (typeof mostrarTela === 'function' && CURRENT_USER) mostrarTela(currentTela || 'dashboard');
+  }, err => console.warn('Escuta turma', err));
 }
 
 /** Envia cadastros + chamadas para o Firestore */

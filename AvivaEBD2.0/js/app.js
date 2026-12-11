@@ -242,10 +242,15 @@ async function fazerLogin() {
       return;
     }
 
-    // O banco atual ainda concentra várias turmas em um documento compartilhado.
-    // Bloqueio intencional: não permitir que uma conta de professor leia outras turmas.
-    await firebase.auth().signOut();
-    toast('Seu perfil está cadastrado. O acesso à turma será liberado após a separação segura dos dados no Firestore.', 'error');
+    const perfilProfessor = {
+      id: authUser.uid, uid: authUser.uid,
+      nome: perfil.nome || authUser.displayName || authUser.email.split('@')[0],
+      email: authUser.email, nivel: 'Professor',
+      congregacao: perfil.congregacao, turma: perfil.turma,
+      turmaId: String(perfil.turmaId), ativo: true, authProvider: 'firebase'
+    };
+    await carregarDadosDaTurmaProfessor(perfil);
+    concluirLogin(perfilProfessor);
   } catch (e) {
     console.error('Falha no login Firebase:', e);
     const msg = e && e.code === 'auth/invalid-credential'
@@ -2076,8 +2081,29 @@ function renderUsuarios(el) {
     <div class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
       <b>Proteção ativa:</b> contas que não sejam da Assessoria não recebem acesso ao banco geral. A liberação dos professores depende da migração dos dados para documentos separados por turma e das regras de segurança correspondentes.
     </div>
+    <div class="border-t pt-4 space-y-3">
+      <h4 class="font-semibold">Publicar dados separados por turma</h4>
+      <p class="text-sm text-slate-600">Confira os cadastros e publique cada turma em um documento próprio no Firestore.</p>
+      <button onclick="publicarTurmasSeguras()" class="px-4 py-2 rounded-lg bg-primary-600 text-white text-sm font-semibold"><i class="fas fa-cloud-upload-alt mr-1"></i> Publicar dados das turmas</button>
+      <p class="text-xs text-slate-500">Crie a conta do professor em Authentication e cadastre o perfil em avivaebd_usuarios usando o UID como ID do documento.</p>
+    </div>
     <p class="text-xs text-slate-500">Conta administrativa principal: admin@ieab.com</p>
   </div>`;
+}
+
+async function publicarTurmasSeguras() {
+  if (!CURRENT_USER || CURRENT_USER.nivel !== 'Administrador') {
+    toast('Apenas a Assessoria pode publicar as turmas.', 'error'); return;
+  }
+  if (!confirm('Publicar os dados atuais de todas as turmas em documentos separados no Firestore?')) return;
+  try {
+    toast('Publicando turmas...', 'info');
+    await publicarDadosSeparadosPorTurma();
+    toast('Dados separados publicados. Agora vincule cada professor ao UID e à turma correspondente.', 'success');
+  } catch (e) {
+    console.error(e);
+    toast('Falha ao publicar: ' + (e.message || 'erro'), 'error');
+  }
 }
 
 function renderExportar(el) {

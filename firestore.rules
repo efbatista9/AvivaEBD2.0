@@ -68,9 +68,7 @@ service cloud.firestore {
     match /avivaebd_congregacoes/{congregacaoId} {
       allow get: if isAdmin() || superintendenteDaCongregacao(congregacaoId);
       allow list: if isAdmin();
-      allow create: if isAdmin() || (superintendenteDaCongregacao(congregacaoId)
-        && request.resource.data.congregacaoId == null
-        && request.resource.data.congregacao == perfilAtual().congregacao);
+      allow create: if isAdmin();
       allow update: if isAdmin() || (superintendenteDaCongregacao(congregacaoId)
         && resource.data.congregacao == perfilAtual().congregacao
         && request.resource.data.congregacao == perfilAtual().congregacao);

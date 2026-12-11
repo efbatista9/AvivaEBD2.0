@@ -195,6 +195,16 @@ async function fazerLogin() {
       toast('Informe e-mail e senha.', 'error');
       return;
     }
+    // Preserva o acesso legado dos alunos: contas de aluno usam o cadastro local
+    // e não são contas de equipe/professores do Firebase Authentication.
+    if (senha === 'aluno123') {
+      const aluno = buscarAlunoPorEmail(email);
+      if (aluno) {
+        concluirLogin(montarUserAluno(aluno, email));
+        return;
+      }
+    }
+
     if (typeof firebase === 'undefined' || !firebase.apps.length || typeof firebase.auth !== 'function') {
       toast('Serviço de autenticação indisponível. Verifique sua conexão.', 'error');
       return;

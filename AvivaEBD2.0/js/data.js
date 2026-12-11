@@ -290,7 +290,7 @@ function mesclarAtividades(listaNuvem) {
 }
 
 /** Envia cadastros + chamadas para o Firestore */
-async async function sincronizarNuvem() {
+async function sincronizarNuvem() {
   if (syncEmAndamento) return false;
   if (typeof firebaseConfigOk === 'function' && !firebaseConfigOk()) {
     return false; // silencioso se ainda não configurou

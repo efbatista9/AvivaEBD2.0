@@ -663,7 +663,13 @@ function filtrarPorCongregacao(lista) {
     }
     return lista;
   }
-  return lista.filter(item => item.congregacao === CURRENT_USER.congregacao);
+  let filtrada = lista.filter(item => item.congregacao === CURRENT_USER.congregacao);
+  if (CURRENT_USER.nivel === 'Professor' || CURRENT_USER.nivel === 'Professor(a)') {
+    filtrada = filtrada.filter(item =>
+      String(item.turmaId != null ? item.turmaId : item.turma) === String(CURRENT_USER.turmaId != null ? CURRENT_USER.turmaId : CURRENT_USER.turma)
+    );
+  }
+  return filtrada;
 }
 
 function setFiltroCongAdmin(nome) {

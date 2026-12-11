@@ -853,7 +853,7 @@ function carregarListaChamada() {
   <span class="ml-auto text-xs font-medium px-2 py-1 rounded-full ${aniv ? 'bg-rose-100 text-rose-700' : 'bg-primary-50 text-primary-700'} pts">1 pt</span></div>`;
   }).join('')}</div></div>`;
   el.querySelectorAll('[data-aluno-id]').forEach(row => {
-    const upd = () => { const p = row.querySelector('.chk-p').checked?1:0; const a = row.querySelector('.chk-a').checked?1:0; row.querySelector('.pts').textContent = (p+a)+' pt'+(p+a!==1?'s':''); };
+    const upd = () => { const p = row.querySelector('.chk-p').checked; const a = row.querySelector('.chk-a').checked; const pontos = p ? 1 + (a ? 1 : 0) : 0; row.querySelector('.pts').textContent = pontos+' pt'+(pontos!==1?'s':''); };
     row.querySelectorAll('input.chk-p, input.chk-a').forEach(i => i.addEventListener('change', upd));
     upd();
   });
@@ -869,25 +869,9 @@ function salvarChamada() {
     if (!aluno) return;
     const presente = !!(row.querySelector('.chk-p') && row.querySelector('.chk-p').checked);
     const atividades = !!(row.querySelector('.chk-a') && row.querySelector('.chk-a').checked);
-    if (presente) {
-      aluno.pontos = (aluno.pontos||0) + 1 + (atividades ? 1 : 0);
-      // presença interrompe sequência — zera faltas consecutivas
-      aluno.faltas = 0;
-      aluno.ultimaFalta = '';
-    } else {
-      if (!Array.isArray(aluno.historicoFaltas)) aluno.historicoFaltas = [];
-      // evita contar 2x a mesma data se salvar de novo
-      if (!aluno.historicoFaltas.includes(dataStr)) {
-        aluno.faltas = (aluno.faltas || 0) + 1;
-        aluno.historicoFaltas.push(dataStr);
-      } else {
-        // já tinha falta nesta data: garante pelo menos 1 se a sequência ainda vale
-        if ((aluno.faltas || 0) < 1) aluno.faltas = 1;
-      }
-      // data da falta sempre acompanha a data da chamada salva
-      aluno.ultimaFalta = dataStr;
-      if ((aluno.faltas || 0) < 1) aluno.faltas = 1;
-    }
+    // Pontuação será atualizada por diferença após comparar com a chamada anterior.
+    // Falta vale zero; atividade só pontua quando o aluno está presente.
+
     const aula = (row.querySelector('.inp-aula')?.value || '').trim();
     let nota = row.querySelector('.inp-nota')?.value;
     if (nota === '' || nota == null) nota = null;
@@ -901,6 +885,11 @@ function salvarChamada() {
 
   if (!DB.chamadas) DB.chamadas = [];
   const idx = DB.chamadas.findIndex(c => String(c.turmaId) === String(tid) && c.data === dataStr);
+  const chamadaAnterior = idx >= 0 ? DB.chamadas[idx] : null;
+  const pontuacaoAnterior = new Map();
+  (chamadaAnterior && chamadaAnterior.registros || []).forEach(r => {
+    pontuacaoAnterior.set(String(r.alunoId), r.presente ? 1 + (r.atividades ? 1 : 0) : 0);
+  });
   // resumo opcional a partir das aulas/notas dos alunos
   const comAula = registros.filter(r => r.aula);
   const comNota = registros.filter(r => r.nota != null);
@@ -920,6 +909,34 @@ function salvarChamada() {
   };
   if (idx >= 0) DB.chamadas[idx] = registro;
   else DB.chamadas.push(registro);
+
+  // Atualiza somente a diferença da chamada editada: salvar novamente não duplica pontos.
+  registros.forEach(r => {
+    const aluno = DB.alunos.find(a => String(a.id) === String(r.alunoId));
+    if (!aluno) return;
+    const anterior = pontuacaoAnterior.get(String(r.alunoId)) || 0;
+    const atual = r.presente ? 1 + (r.atividades ? 1 : 0) : 0;
+    aluno.pontos = Math.max(0, (Number(aluno.pontos) || 0) + atual - anterior);
+  });
+
+  // Recalcula a sequência atual de faltas usando as chamadas gravadas.
+  DB.alunos.forEach(aluno => {
+    const historico = (DB.chamadas || []).map(ch => ({
+      data: ch.data || '',
+      registro: (ch.registros || []).find(r => String(r.alunoId) === String(aluno.id))
+    })).filter(x => x.registro).sort((x, y) => String(x.data).localeCompare(String(y.data)));
+    if (!historico.length) return; // preserva dados históricos antigos sem chamadas disponíveis
+    let sequencia = 0, ultima = '';
+    historico.forEach(x => {
+      if (x.registro.presente) sequencia = 0;
+      else { sequencia++; ultima = x.data; }
+    });
+    aluno.faltas = sequencia;
+    aluno.ultimaFalta = sequencia ? ultima : '';
+    const datasComRegistro = new Set(historico.map(x => x.data));
+    const faltasAntigas = (aluno.historicoFaltas || []).filter(d => !datasComRegistro.has(d));
+    aluno.historicoFaltas = Array.from(new Set(faltasAntigas.concat(historico.filter(x => !x.registro.presente).map(x => x.data))));
+  }
 
   salvarDB();
   // Envia esta chamada na hora para o Admin / outras congregações (Firebase)

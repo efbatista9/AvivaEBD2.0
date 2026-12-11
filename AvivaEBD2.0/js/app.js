@@ -248,7 +248,9 @@ async function fazerLogin() {
       return;
     }
     const perfil = perfilSnap.data() || {};
-    if (!perfil.ativo || !perfil.turmaId || !perfil.turma || !perfil.congregacao) {
+    if (!perfil.ativo || perfil.nivel !== 'Professor' ||
+        String(perfil.email || '').toLowerCase() !== authUser.email.toLowerCase() ||
+        !perfil.turmaId || !perfil.turma || !perfil.congregacao) {
       await firebase.auth().signOut();
       toast('Perfil de professor incompleto ou desativado. Procure a Assessoria.', 'error');
       return;

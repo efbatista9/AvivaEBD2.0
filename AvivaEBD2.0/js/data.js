@@ -204,6 +204,11 @@ async function pushChamadaFirestore(ch) {
     await turmaRef.collection('chamadas').doc(id).set(doc, { merge: true });
     return true;
   }
+  if (CURRENT_USER && CURRENT_USER.nivel === 'Superintendente') {
+    const turma = (DB.turmas || []).find(t => String(t.id) === String(ch.turmaId));
+    if (!turma || turma.congregacao !== CURRENT_USER.congregacao) return false;
+    return await salvarDadosDaCongregacaoSuperintendente();
+  }
   if (!CURRENT_USER || CURRENT_USER.nivel !== 'Administrador') return false;
   await firestoreDb.collection('avivaebd_chamadas').doc(id).set(doc, { merge: true });
   return true;
@@ -265,6 +270,11 @@ async function pushAtividadeFirestore(atv) {
     if (!aluno || aluno.turma !== CURRENT_USER.turma || aluno.congregacao !== CURRENT_USER.congregacao) return false;
     await ref.collection('atividades').doc(id).set({ ...atv, avivaebd: true }, { merge: true });
     return true;
+  }
+  if (CURRENT_USER && CURRENT_USER.nivel === 'Superintendente') {
+    const aluno = (DB.alunos || []).find(a => String(a.id) === String(atv.alunoId));
+    if (!aluno || aluno.congregacao !== CURRENT_USER.congregacao) return false;
+    return await salvarDadosDaCongregacaoSuperintendente();
   }
   if (!CURRENT_USER || CURRENT_USER.nivel !== 'Administrador') return false;
   await firestoreDb.collection('avivaebd_atividades').doc(id).set({ ...atv, avivaebd: true }, { merge: true });

@@ -168,10 +168,10 @@ function concluirLogin(user) {
   };
 
   if (user.nivel === 'Professor') {
-    // Professor já recebeu somente o documento de sua turma no login.
-    if (typeof escutarDadosTurmaProfessor === 'function') {
-      escutarDadosTurmaProfessor().catch(function(e) { console.warn('Escuta da turma:', e); });
-    }
+    if (typeof escutarDadosTurmaProfessor === 'function') escutarDadosTurmaProfessor().catch(function(e) { console.warn('Escuta da turma:', e); });
+    go();
+  } else if (user.nivel === 'Superintendente') {
+    if (typeof escutarDadosCongregacaoSuperintendente === 'function') escutarDadosCongregacaoSuperintendente().catch(function(e) { console.warn('Escuta congregação:', e); });
     go();
   } else if (typeof puxarNuvem === 'function') {
     toast('Sincronizando dados...', 'info');
@@ -256,23 +256,22 @@ async function fazerLogin() {
       return;
     }
     const perfil = perfilSnap.data() || {};
-    if (!perfil.ativo || perfil.nivel !== 'Professor' ||
-        String(perfil.email || '').toLowerCase() !== authUser.email.toLowerCase() ||
-        !perfil.turmaId || !perfil.turma || !perfil.congregacao) {
-      await firebase.auth().signOut();
-      toast('Perfil de professor incompleto ou desativado. Procure a Assessoria.', 'error');
+    if (!perfil.ativo || String(perfil.email || '').toLowerCase() !== authUser.email.toLowerCase() || !perfil.congregacao) {
+      await firebase.auth().signOut(); toast('Perfil incompleto ou desativado. Procure a Assessoria.', 'error'); return;
+    }
+    if (perfil.nivel === 'Professor') {
+      if (!perfil.turmaId || !perfil.turma) { await firebase.auth().signOut(); toast('Perfil de professor sem turma vinculada.', 'error'); return; }
+      const user = {id:authUser.uid,uid:authUser.uid,nome:perfil.nome||authUser.displayName||authUser.email.split('@')[0],email:authUser.email,nivel:'Professor',congregacao:perfil.congregacao,turma:perfil.turma,turmaId:String(perfil.turmaId),ativo:true,authProvider:'firebase'};
+      await carregarDadosDaTurmaProfessor(perfil); concluirLogin(user); return;
+    }
+    if (perfil.nivel === 'Superintendente') {
+      const chave = chaveCongregacaoAviva(perfil.congregacao);
+      if (!perfil.congregacaoId || perfil.congregacaoId !== chave) { await firebase.auth().signOut(); toast('Vínculo de congregação inválido.', 'error'); return; }
+      await carregarDadosDaCongregacaoSuperintendente(perfil);
+      concluirLogin({id:authUser.uid,uid:authUser.uid,nome:perfil.nome||authUser.displayName||authUser.email.split('@')[0],email:authUser.email,nivel:'Superintendente',congregacao:perfil.congregacao,congregacaoId:perfil.congregacaoId,ativo:true,authProvider:'firebase'});
       return;
     }
-
-    const perfilProfessor = {
-      id: authUser.uid, uid: authUser.uid,
-      nome: perfil.nome || authUser.displayName || authUser.email.split('@')[0],
-      email: authUser.email, nivel: 'Professor',
-      congregacao: perfil.congregacao, turma: perfil.turma,
-      turmaId: String(perfil.turmaId), ativo: true, authProvider: 'firebase'
-    };
-    await carregarDadosDaTurmaProfessor(perfil);
-    concluirLogin(perfilProfessor);
+    await firebase.auth().signOut(); toast('Este usuário não possui um nível de acesso autorizado.', 'error');
   } catch (e) {
     console.error('Falha no login Firebase:', e);
     const msg = e && e.code === 'auth/invalid-credential'
@@ -2098,89 +2097,40 @@ function renderFiliais(el) {
 }
 
 function renderUsuarios(el) {
-  if (!CURRENT_USER || CURRENT_USER.nivel !== 'Administrador') {
-    el.innerHTML = '<div class="bg-white rounded-xl border p-6 text-center">Acesso restrito à Assessoria Cristã.</div>';
-    return;
-  }
-  el.innerHTML = `<div class="bg-white rounded-xl shadow-sm border p-5 space-y-4">
-    <div><h3 class="font-semibold text-lg">Acessos individuais dos professores</h3>
-    <p class="text-sm text-slate-600 mt-1">As contas agora são autenticadas pelo Firebase. Não armazenamos nem exibimos senhas dentro do aplicativo.</p></div>
-    <ol class="list-decimal pl-5 space-y-2 text-sm text-slate-700">
-      <li>Crie a conta do professor em Firebase Console → Authentication → Users → Add user.</li>
-      <li>Copie o UID da conta criada e informe abaixo para vinculá-la a uma turma.</li>
-    </ol>
-    <div class="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
-      <b>Separação por turma:</b> o professor autenticado poderá acessar somente o documento vinculado ao seu UID.
-    </div>
-    <div class="border rounded-lg p-4 space-y-3">
-      <h4 class="font-semibold">Vincular professor à turma</h4>
-      <input id="prof-uid" class="w-full px-3 py-2 border rounded-lg text-sm" placeholder="UID do Firebase Authentication" />
-      <input id="prof-nome" class="w-full px-3 py-2 border rounded-lg text-sm" placeholder="Nome do professor" />
-      <input id="prof-email" type="email" class="w-full px-3 py-2 border rounded-lg text-sm" placeholder="E-mail da conta" />
-      <select id="prof-turma" class="w-full px-3 py-2 border rounded-lg text-sm">
-        ${(DB.turmas || []).map(t => '<option value="' + String(t.id) + '">' + t.nome + ' — ' + t.congregacao + '</option>').join('')}
-      </select>
-      <button onclick="salvarVinculoProfessor()" class="px-4 py-2 rounded-lg bg-primary-600 text-white text-sm font-semibold">Salvar vínculo</button>
-    </div>
-    <div class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-      <b>Atenção:</b> publique os dados das turmas depois de revisar os cadastros. Não publique as regras de segurança antes de confirmar a migração.
-    </div>
-    <div class="border-t pt-4 space-y-3">
-      <h4 class="font-semibold">Publicar dados separados por turma</h4>
-      <p class="text-sm text-slate-600">Confira os cadastros e publique cada turma em um documento próprio no Firestore.</p>
-      <button onclick="publicarTurmasSeguras()" class="px-4 py-2 rounded-lg bg-primary-600 text-white text-sm font-semibold"><i class="fas fa-cloud-upload-alt mr-1"></i> Publicar dados das turmas</button>
-      <p class="text-xs text-slate-500">Crie a conta do professor em Authentication e cadastre o perfil em avivaebd_usuarios usando o UID como ID do documento.</p>
-    </div>
-    <p class="text-xs text-slate-500">Conta administrativa principal: admin@ieab.com</p>
-  </div>`;
+  if (!CURRENT_USER || CURRENT_USER.nivel !== 'Administrador') { el.innerHTML='<div class="bg-white rounded-xl border p-6 text-center">Acesso restrito à Assessoria Cristã.</div>'; return; }
+  const grupos=[
+    {tipo:'Superintendente',congregacao:'Pedreira',email:'pedreira@ieab.com',label:'Superintendente — Pedreira'},
+    {tipo:'Superintendente',congregacao:'São José',email:'saojose@ieab.com',label:'Superintendente — São José'},
+    {tipo:'Superintendente',congregacao:'Sede',email:'sede@ieab.com',label:'Superintendente — Sede'},
+    ...[['Pedreira','Jovens','jovens.pedreira@ieab.com'],['Pedreira','Adultos','adultos.pedreira@ieab.com'],['Pedreira','Kids','kids.pedreira@ieab.com'],['São José','Jovens','jovens.saojose@ieab.com'],['São José','Adultos','adultos.saojose@ieab.com'],['São José','Kids','kids.saojose@ieab.com'],['Sede','Jovens','jovens.sede@ieab.com'],['Sede','Adultos','adultos.sede@ieab.com'],['Sede','Kids','kids.sede@ieab.com']].map(x=>({tipo:'Professor',congregacao:x[0],turmaNome:x[1],email:x[2],label:x[1]+' — '+x[0]}))
+  ];
+  window.AVIVA_EQUIPE_PREDEFINIDA=grupos;
+  const cards=grupos.map((g,i)=>{
+    const opts=g.tipo==='Professor'?(DB.turmas||[]).filter(t=>t.congregacao===g.congregacao).map(t=>'<option value="'+String(t.id)+'" '+(t.nome===g.turmaNome?'selected':'')+'>'+t.nome+' (ID '+t.id+')</option>').join(''):'';
+    return '<div class="border rounded-xl p-4 space-y-2"><b>'+g.label+'</b><div class="text-sm text-slate-600">'+g.email+'</div><input id="eq-uid-'+i+'" class="w-full px-3 py-2 border rounded-lg text-sm" placeholder="UID do Firebase Authentication"><input id="eq-nome-'+i+'" class="w-full px-3 py-2 border rounded-lg text-sm" placeholder="Nome da pessoa">'+(g.tipo==='Professor'?'<label class="text-xs text-slate-500">Turma correspondente</label><select id="eq-turma-'+i+'" class="w-full px-3 py-2 border rounded-lg text-sm">'+opts+'</select>':'')+'<button onclick="salvarPerfilEquipe('+i+')" class="px-4 py-2 rounded-lg bg-primary-600 text-white text-sm font-semibold">Salvar vínculo</button></div>';
+  }).join('');
+  el.innerHTML='<div class="bg-white rounded-xl shadow-sm border p-5 space-y-4"><div><h3 class="font-semibold text-lg">Acessos individuais da equipe</h3><p class="text-sm text-slate-600 mt-1">Crie cada conta em Firebase Console → Authentication → Users → Add user. Depois copie o UID e vincule aqui. As senhas não são solicitadas nem armazenadas pelo aplicativo.</p></div><div class="rounded-lg border p-3 text-sm"><b>Administrador geral:</b> admin@ieab.com — acesso completo.</div><div class="grid grid-cols-1 lg:grid-cols-2 gap-3">'+cards+'</div><div class="border-t pt-4 space-y-2"><h4 class="font-semibold">Publicação segura</h4><p class="text-sm text-slate-600">Publique os dados isolados por turma e por congregação depois de conferir os cadastros.</p><button onclick="publicarTurmasSeguras()" class="px-4 py-2 rounded-lg bg-primary-600 text-white text-sm font-semibold">Publicar dados das turmas e congregações</button></div><p class="text-xs text-slate-500">As turmas disponíveis vêm dos cadastros atuais. Se Kids não estiver cadastrado em uma congregação, cadastre-a antes do vínculo.</p></div>';
 }
-
-async function salvarVinculoProfessor() {
-  if (!CURRENT_USER || CURRENT_USER.nivel !== 'Administrador') {
-    toast('Apenas a Assessoria pode vincular professores.', 'error'); return;
-  }
-  const uid = (document.getElementById('prof-uid').value || '').trim();
-  const nome = (document.getElementById('prof-nome').value || '').trim();
-  const email = (document.getElementById('prof-email').value || '').trim().toLowerCase();
-  const turmaId = String(document.getElementById('prof-turma').value || '');
-  const turma = (DB.turmas || []).find(t => String(t.id) === turmaId);
-  if (!uid || !nome || !email || !turma) {
-    toast('Preencha UID, nome, e-mail e turma.', 'error'); return;
-  }
-  if (!initFirebaseAviva() || !firestoreDb) {
-    toast('Firebase indisponível. Verifique a conexão.', 'error'); return;
-  }
-  try {
-    await firestoreDb.collection('avivaebd_usuarios').doc(uid).set({
-      uid, nome, email, nivel: 'Professor', ativo: true,
-      turmaId: String(turma.id), turma: turma.nome,
-      congregacao: turma.congregacao,
-      atualizadoEm: new Date().toISOString(),
-      atualizadoPor: CURRENT_USER.email
-    });
-    toast('Professor vinculado à turma ' + turma.nome + '.', 'success');
-    document.getElementById('prof-uid').value = '';
-    document.getElementById('prof-nome').value = '';
-    document.getElementById('prof-email').value = '';
-  } catch (e) {
-    console.error('Salvar vínculo professor:', e);
-    toast('Não foi possível salvar o vínculo: ' + (e.message || 'erro'), 'error');
-  }
+async function salvarPerfilEquipe(indice) {
+  if(!CURRENT_USER||CURRENT_USER.nivel!=='Administrador')return toast('Apenas a Assessoria pode criar vínculos.','error');
+  const g=window.AVIVA_EQUIPE_PREDEFINIDA&&window.AVIVA_EQUIPE_PREDEFINIDA[indice]; if(!g)return toast('Perfil não encontrado. Atualize a tela.','error');
+  const uid=(document.getElementById('eq-uid-'+indice).value||'').trim(), nome=(document.getElementById('eq-nome-'+indice).value||'').trim();
+  if(!uid||!nome)return toast('Informe o UID e o nome da pessoa.','error');
+  const perfil={uid,nome,email:g.email,nivel:g.tipo,congregacao:g.congregacao,ativo:true,atualizadoEm:new Date().toISOString(),atualizadoPor:CURRENT_USER.email};
+  if(g.tipo==='Professor'){
+    const id=String(document.getElementById('eq-turma-'+indice).value||''), turma=(DB.turmas||[]).find(t=>String(t.id)===id&&t.congregacao===g.congregacao);
+    if(!turma)return toast('Não existe turma cadastrada nesta congregação. Cadastre-a antes de vincular.','error');
+    perfil.turmaId=String(turma.id); perfil.turma=turma.nome;
+  } else perfil.congregacaoId=chaveCongregacaoAviva(g.congregacao);
+  if(!initFirebaseAviva()||!firestoreDb)return toast('Firebase indisponível. Verifique a conexão.','error');
+  try{await firestoreDb.collection('avivaebd_usuarios').doc(uid).set(perfil);toast(g.tipo+' vinculado: '+g.email,'success');document.getElementById('eq-uid-'+indice).value='';}
+  catch(e){console.error(e);toast('Não foi possível salvar o vínculo. Confira o UID e as regras do Firestore.','error');}
 }
-
 async function publicarTurmasSeguras() {
-  if (!CURRENT_USER || CURRENT_USER.nivel !== 'Administrador') {
-    toast('Apenas a Assessoria pode publicar as turmas.', 'error'); return;
-  }
-  if (!confirm('Publicar os dados atuais de todas as turmas em documentos separados no Firestore?')) return;
-  try {
-    toast('Publicando turmas...', 'info');
-    await publicarDadosSeparadosPorTurma();
-    toast('Dados separados publicados. Agora vincule cada professor ao UID e à turma correspondente.', 'success');
-  } catch (e) {
-    console.error(e);
-    toast('Falha ao publicar: ' + (e.message || 'erro'), 'error');
-  }
+  if(!CURRENT_USER||CURRENT_USER.nivel!=='Administrador')return toast('Apenas a Assessoria pode publicar os dados.','error');
+  if(!confirm('Publicar os dados atuais separados por turma e congregação no Firestore?'))return;
+  try{toast('Publicando dados...','info');await publicarDadosSeparadosPorTurma();await publicarDadosSeparadosPorCongregacao();toast('Dados separados publicados. Agora conclua os vínculos da equipe.','success');}
+  catch(e){console.error(e);toast('Falha ao publicar: '+(e.message||'erro'),'error');}
 }
 
 function renderExportar(el) {

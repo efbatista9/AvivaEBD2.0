@@ -1003,7 +1003,7 @@ function salvarChamada() {
     const datasComRegistro = new Set(historico.map(x => x.data));
     const faltasAntigas = (aluno.historicoFaltas || []).filter(d => !datasComRegistro.has(d));
     aluno.historicoFaltas = Array.from(new Set(faltasAntigas.concat(historico.filter(x => !x.registro.presente).map(x => x.data))));
-  }
+  });
 
   salvarDB();
   // Envia esta chamada na hora para o Admin / outras congregações (Firebase)

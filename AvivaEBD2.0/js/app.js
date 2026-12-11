@@ -2081,11 +2081,23 @@ function renderUsuarios(el) {
     <p class="text-sm text-slate-600 mt-1">As contas agora são autenticadas pelo Firebase. Não armazenamos nem exibimos senhas dentro do aplicativo.</p></div>
     <ol class="list-decimal pl-5 space-y-2 text-sm text-slate-700">
       <li>Crie a conta do professor em Firebase Console → Authentication → Users → Add user.</li>
-      <li>Copie o UID da conta criada.</li>
-      <li>Após a implantação da separação segura por turma, vincule o UID à turma e congregação no cadastro de acesso.</li>
+      <li>Copie o UID da conta criada e informe abaixo para vinculá-la a uma turma.</li>
     </ol>
+    <div class="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+      <b>Separação por turma:</b> o professor autenticado poderá acessar somente o documento vinculado ao seu UID.
+    </div>
+    <div class="border rounded-lg p-4 space-y-3">
+      <h4 class="font-semibold">Vincular professor à turma</h4>
+      <input id="prof-uid" class="w-full px-3 py-2 border rounded-lg text-sm" placeholder="UID do Firebase Authentication" />
+      <input id="prof-nome" class="w-full px-3 py-2 border rounded-lg text-sm" placeholder="Nome do professor" />
+      <input id="prof-email" type="email" class="w-full px-3 py-2 border rounded-lg text-sm" placeholder="E-mail da conta" />
+      <select id="prof-turma" class="w-full px-3 py-2 border rounded-lg text-sm">
+        ${(DB.turmas || []).map(t => '<option value="' + String(t.id) + '">' + t.nome + ' — ' + t.congregacao + '</option>').join('')}
+      </select>
+      <button onclick="salvarVinculoProfessor()" class="px-4 py-2 rounded-lg bg-primary-600 text-white text-sm font-semibold">Salvar vínculo</button>
+    </div>
     <div class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-      <b>Proteção ativa:</b> contas que não sejam da Assessoria não recebem acesso ao banco geral. A liberação dos professores depende da migração dos dados para documentos separados por turma e das regras de segurança correspondentes.
+      <b>Atenção:</b> publique os dados das turmas depois de revisar os cadastros. Não publique as regras de segurança antes de confirmar a migração.
     </div>
     <div class="border-t pt-4 space-y-3">
       <h4 class="font-semibold">Publicar dados separados por turma</h4>
@@ -2095,6 +2107,39 @@ function renderUsuarios(el) {
     </div>
     <p class="text-xs text-slate-500">Conta administrativa principal: admin@ieab.com</p>
   </div>`;
+}
+
+async function salvarVinculoProfessor() {
+  if (!CURRENT_USER || CURRENT_USER.nivel !== 'Administrador') {
+    toast('Apenas a Assessoria pode vincular professores.', 'error'); return;
+  }
+  const uid = (document.getElementById('prof-uid').value || '').trim();
+  const nome = (document.getElementById('prof-nome').value || '').trim();
+  const email = (document.getElementById('prof-email').value || '').trim().toLowerCase();
+  const turmaId = String(document.getElementById('prof-turma').value || '');
+  const turma = (DB.turmas || []).find(t => String(t.id) === turmaId);
+  if (!uid || !nome || !email || !turma) {
+    toast('Preencha UID, nome, e-mail e turma.', 'error'); return;
+  }
+  if (!initFirebaseAviva() || !firestoreDb) {
+    toast('Firebase indisponível. Verifique a conexão.', 'error'); return;
+  }
+  try {
+    await firestoreDb.collection('avivaebd_usuarios').doc(uid).set({
+      uid, nome, email, nivel: 'Professor', ativo: true,
+      turmaId: String(turma.id), turma: turma.nome,
+      congregacao: turma.congregacao,
+      atualizadoEm: new Date().toISOString(),
+      atualizadoPor: CURRENT_USER.email
+    });
+    toast('Professor vinculado à turma ' + turma.nome + '.', 'success');
+    document.getElementById('prof-uid').value = '';
+    document.getElementById('prof-nome').value = '';
+    document.getElementById('prof-email').value = '';
+  } catch (e) {
+    console.error('Salvar vínculo professor:', e);
+    toast('Não foi possível salvar o vínculo: ' + (e.message || 'erro'), 'error');
+  }
 }
 
 async function publicarTurmasSeguras() {

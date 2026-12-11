@@ -345,7 +345,7 @@ async function salvarDadosDaTurmaProfessor() {
 }
 
 function chaveCongregacaoAviva(nome) {
-  return String(nome || '').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return String(nome || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
 
 function referenciaCongregacaoSuperintendente() {

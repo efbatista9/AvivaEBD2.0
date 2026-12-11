@@ -106,6 +106,12 @@ function aplicarMenuPorNivel(user) {
       }
       link.classList.remove('hidden');
       link.style.display = '';
+      // Professores não administram cadastros de turmas nem filiais.
+      if (user.nivel === 'Professor' && tela === 'turmas') {
+        link.classList.add('hidden');
+        link.style.display = 'none';
+        return;
+      }
       // admin only
       if (tela === 'usuarios' || tela === 'filiais') {
         const adm = user.nivel === 'Administrador';
@@ -321,8 +327,9 @@ function mostrarTela(tela) {
   document.getElementById('page-subtitle').textContent = pair[1];
   const content = document.getElementById('content');
   content.innerHTML = '';
-  // Bloquear telas restritas ao Administrador
-  if ((tela === 'usuarios' || tela === 'filiais') && (!CURRENT_USER || CURRENT_USER.nivel !== 'Administrador')) {
+  // Bloquear telas restritas ao Administrador e manutenção de turmas para professores.
+  if (((tela === 'usuarios' || tela === 'filiais') && (!CURRENT_USER || CURRENT_USER.nivel !== 'Administrador')) ||
+      (tela === 'turmas' && CURRENT_USER && CURRENT_USER.nivel === 'Professor')) {
     toast('Acesso restrito à Assessoria Cristã', 'error');
     mostrarTela('dashboard');
     return;

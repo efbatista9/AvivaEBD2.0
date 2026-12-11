@@ -1,30 +1,35 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() {
-      return request.auth != null;
-    }
+    function signedIn() { return request.auth != null; }
     function isAdmin() {
       return signedIn() && request.auth.token.email == 'admin@ieab.com';
+    }
+    function perfilAtual() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/avivaebd_usuarios/$(request.auth.uid))
+        ? get(/databases/$(database)/documents/avivaebd_usuarios/$(request.auth.uid)).data
+        : {};
     }
     function professorDoDocumento(turmaId) {
       return signedIn()
         && exists(/databases/$(database)/documents/avivaebd_usuarios/$(request.auth.uid))
-        && get(/databases/$(database)/documents/avivaebd_usuarios/$(request.auth.uid)).data.ativo == true
-        && get(/databases/$(database)/documents/avivaebd_usuarios/$(request.auth.uid)).data.nivel == 'Professor'
-        && get(/databases/$(database)/documents/avivaebd_usuarios/$(request.auth.uid)).data.turmaId == turmaId;
+        && perfilAtual().ativo == true
+        && perfilAtual().nivel == 'Professor'
+        && perfilAtual().turmaId == turmaId;
+    }
+    function superintendenteDaCongregacao(congregacaoId) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/avivaebd_usuarios/$(request.auth.uid))
+        && perfilAtual().ativo == true
+        && perfilAtual().nivel == 'Superintendente'
+        && perfilAtual().congregacaoId == congregacaoId;
     }
 
-    // Dados legados com várias congregações: somente a Assessoria.
-    match /avivaebd/{document=**} {
-      allow read, write: if isAdmin();
-    }
-    match /avivaebd_chamadas/{document=**} {
-      allow read, write: if isAdmin();
-    }
-    match /avivaebd_atividades/{document=**} {
-      allow read, write: if isAdmin();
-    }
+    // Dados legados globais: somente a Assessoria.
+    match /avivaebd/{document=**} { allow read, write: if isAdmin(); }
+    match /avivaebd_chamadas/{document=**} { allow read, write: if isAdmin(); }
+    match /avivaebd_atividades/{document=**} { allow read, write: if isAdmin(); }
 
     // Perfil individual: leitura pelo próprio usuário; gestão exclusiva da Assessoria.
     match /avivaebd_usuarios/{uid} {
@@ -37,19 +42,42 @@ service cloud.firestore {
     match /avivaebd_turmas/{turmaId} {
       allow get: if isAdmin() || professorDoDocumento(turmaId);
       allow list: if isAdmin();
-      allow create, update, delete: if isAdmin() || professorDoDocumento(turmaId);
+      allow create: if isAdmin() || (professorDoDocumento(turmaId)
+        && request.resource.data.turmaId == turmaId
+        && request.resource.data.congregacao == perfilAtual().congregacao);
+      allow update: if isAdmin() || (professorDoDocumento(turmaId)
+        && resource.data.turmaId == turmaId
+        && request.resource.data.turmaId == turmaId
+        && request.resource.data.congregacao == perfilAtual().congregacao);
+      allow delete: if isAdmin();
 
       match /chamadas/{chamadaId} {
-        allow read, write: if isAdmin() || professorDoDocumento(turmaId);
+        allow read: if isAdmin() || professorDoDocumento(turmaId);
+        allow create, update: if isAdmin() || (professorDoDocumento(turmaId)
+          && request.resource.data.turmaId == turmaId);
+        allow delete: if isAdmin() || professorDoDocumento(turmaId);
       }
       match /atividades/{atividadeId} {
-        allow read, write: if isAdmin() || professorDoDocumento(turmaId);
+        allow read: if isAdmin() || professorDoDocumento(turmaId);
+        allow create, update: if isAdmin() || professorDoDocumento(turmaId);
+        allow delete: if isAdmin() || professorDoDocumento(turmaId);
       }
+    }
+
+    // Dados publicados por congregação: somente o superintendente daquela congregação.
+    match /avivaebd_congregacoes/{congregacaoId} {
+      allow get: if isAdmin() || superintendenteDaCongregacao(congregacaoId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() || (superintendenteDaCongregacao(congregacaoId)
+        && request.resource.data.congregacaoId == null
+        && request.resource.data.congregacao == perfilAtual().congregacao);
+      allow update: if isAdmin() || (superintendenteDaCongregacao(congregacaoId)
+        && resource.data.congregacao == perfilAtual().congregacao
+        && request.resource.data.congregacao == perfilAtual().congregacao);
+      allow delete: if isAdmin();
     }
 
     // Bloqueia qualquer caminho não explicitamente autorizado.
-    match /{document=**} {
-      allow read, write: if false;
-    }
+    match /{document=**} { allow read, write: if false; }
   }
 }

@@ -72,6 +72,18 @@ const DEFAULT_DB = {
 };
 
 let DB = JSON.parse(JSON.stringify(DEFAULT_DB));
+// Recupera dados locais salvos no aparelho antes de buscar a nuvem.
+try {
+  const dadosLocais = localStorage.getItem('avivaebd_ieab_db');
+  if (dadosLocais) {
+    const recuperados = JSON.parse(dadosLocais);
+    if (recuperados && typeof recuperados === 'object' && !Array.isArray(recuperados)) {
+      DB = Object.assign(DB, recuperados);
+    }
+  }
+} catch (e) {
+  console.warn('Falha ao restaurar dados locais:', e);
+}
 let CURRENT_USER = null;
 
 /**

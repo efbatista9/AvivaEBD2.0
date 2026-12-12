@@ -2109,7 +2109,7 @@ function renderUsuarios(el) {
     const opts=g.tipo==='Professor'?'<option value="">Selecione a turma correta...</option>'+(DB.turmas||[]).filter(t=>t.congregacao===g.congregacao).map(t=>'<option value="'+String(t.id)+'" '+(t.nome===g.turmaNome?'selected':'')+'>'+t.nome+' (ID '+t.id+')</option>').join(''):'';
     return '<div class="border rounded-xl p-4 space-y-2"><b>'+g.label+'</b><div class="text-sm text-slate-600">'+g.email+'</div><input id="eq-uid-'+i+'" value="'+(g.uid||'')+'" class="w-full px-3 py-2 border rounded-lg text-sm" placeholder="UID do Firebase Authentication"><input id="eq-nome-'+i+'" value="'+(g.nome||'')+'" class="w-full px-3 py-2 border rounded-lg text-sm" placeholder="Nome da pessoa">'+(g.tipo==='Professor'?'<label class="text-xs text-slate-500">Turma correspondente</label><select id="eq-turma-'+i+'" class="w-full px-3 py-2 border rounded-lg text-sm">'+opts+'</select>':'')+'<button onclick="salvarPerfilEquipe('+i+')" class="px-4 py-2 rounded-lg bg-primary-600 text-white text-sm font-semibold">Salvar vínculo</button></div>';
   }).join('');
-  el.innerHTML='<div class="bg-white rounded-xl shadow-sm border p-5 space-y-4"><div><h3 class="font-semibold text-lg">Acessos individuais da equipe</h3><p class="text-sm text-slate-600 mt-1">Crie cada conta em Firebase Console → Authentication → Users → Add user. Depois copie o UID e vincule aqui. As senhas não são solicitadas nem armazenadas pelo aplicativo.</p></div><div class="rounded-lg border p-3 text-sm"><b>Administrador geral:</b> admin@ieab.com — acesso completo.</div><div class="grid grid-cols-1 lg:grid-cols-2 gap-3">'+cards+'</div><div class="border-t pt-4 space-y-2"><h4 class="font-semibold">Publicação segura</h4><p class="text-sm text-slate-600">Publique os dados isolados por turma e por congregação depois de conferir os cadastros.</p><button onclick="publicarTurmasSeguras()" class="px-4 py-2 rounded-lg bg-primary-600 text-white text-sm font-semibold">Publicar dados das turmas e congregações</button></div><p class="text-xs text-slate-500">As turmas disponíveis vêm dos cadastros atuais. Se Kids não estiver cadastrado em uma congregação, cadastre-a antes do vínculo.</p></div>';
+  el.innerHTML='<div class="bg-white rounded-xl shadow-sm border p-5 space-y-4"><div><h3 class="font-semibold text-lg">Acessos individuais da equipe</h3><p class="text-sm text-slate-600 mt-1">Crie cada conta em Firebase Console → Authentication → Users → Add user. Depois copie o UID e vincule aqui. As senhas não são solicitadas nem armazenadas pelo aplicativo.</p></div><div class="rounded-lg border p-3 text-sm"><b>Administrador geral:</b> admin@ieab.com — acesso completo.</div><div class="grid grid-cols-1 lg:grid-cols-2 gap-3">'+cards+'</div><div class="border-t pt-4 space-y-2"><h4 class="font-semibold">Backup completo</h4><p class="text-sm text-slate-600">Baixe uma cópia JSON dos dados atuais do Firestore, incluindo turmas, congregações, chamadas, atividades e perfis da equipe. Guarde o arquivo em local seguro.</p><button onclick="baixarBackupCompleto()" class="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold"><i class="fas fa-download mr-1"></i> Baixar backup completo</button></div><div class="border-t pt-4 space-y-2"><h4 class="font-semibold">Publicação segura</h4><p class="text-sm text-slate-600">Publique os dados isolados por turma e por congregação depois de conferir os cadastros.</p><button onclick="publicarTurmasSeguras()" class="px-4 py-2 rounded-lg bg-primary-600 text-white text-sm font-semibold">Publicar dados das turmas e congregações</button></div><p class="text-xs text-slate-500">As turmas disponíveis vêm dos cadastros atuais. Se Kids não estiver cadastrado em uma congregação, cadastre-a antes do vínculo.</p></div>';
 }
 async function salvarPerfilEquipe(indice) {
   if(!CURRENT_USER||CURRENT_USER.nivel!=='Administrador')return toast('Apenas a Assessoria pode criar vínculos.','error');
@@ -2663,3 +2663,99 @@ function salvarSuporteWhatsApp() {
   if (typeof mostrarTela === 'function') mostrarTela('suporte');
 }
 
+
+
+/**
+ * Exportação manual de segurança para o plano Spark.
+ * Executada apenas pela conta admin autenticada; não exporta senhas do Firebase Auth.
+ */
+async function baixarBackupCompleto() {
+  if (!CURRENT_USER || CURRENT_USER.nivel !== 'Administrador' ||
+      !firebase || !firebase.auth || !firebase.auth().currentUser) {
+    toast('Somente a Assessoria autenticada pode gerar o backup.', 'error');
+    return;
+  }
+  if (!initFirebaseAviva() || !firestoreDb) {
+    toast('Firebase indisponível. Confira a conexão e tente novamente.', 'error');
+    return;
+  }
+  if (!confirm('Gerar e baixar uma cópia dos dados do AvivaEBD? Isso apenas lê os dados; não altera o sistema.')) return;
+
+  const lerColecao = async function(nome) {
+    const snap = await firestoreDb.collection(nome).get();
+    const itens = [];
+    snap.forEach(function(doc) { itens.push({ id: doc.id, dados: doc.data() }); });
+    return itens;
+  };
+  const lerSubcolecao = async function(ref, nome) {
+    const snap = await ref.collection(nome).get();
+    const itens = [];
+    snap.forEach(function(doc) { itens.push({ id: doc.id, dados: doc.data() }); });
+    return itens;
+  };
+  const serializar = function(valor) {
+    if (valor && typeof valor.toDate === 'function') return valor.toDate().toISOString();
+    if (Array.isArray(valor)) return valor.map(serializar);
+    if (valor && typeof valor === 'object') {
+      const saida = {};
+      Object.keys(valor).forEach(function(k) { saida[k] = serializar(valor[k]); });
+      return saida;
+    }
+    return valor;
+  };
+
+  try {
+    toast('Lendo os dados do Firestore para o backup...', 'info');
+    const backup = {
+      sistema: 'AvivaEBD 2.0 — IEAB',
+      tipo: 'backup-json',
+      geradoEm: new Date().toISOString(),
+      geradoPor: CURRENT_USER.email,
+      projetoFirebase: (typeof FIREBASE_CONFIG !== 'undefined' && FIREBASE_CONFIG.projectId) || 'não identificado',
+      observacao: 'Este arquivo não contém senhas do Firebase Authentication.',
+      firestore: {}
+    };
+
+    // Dados gerais e registros legados.
+    const colecoes = ['avivaebd', 'avivaebd_chamadas', 'avivaebd_atividades', 'avivaebd_usuarios', 'avivaebd_congregacoes'];
+    for (const nome of colecoes) backup.firestore[nome] = await lerColecao(nome);
+
+    // Dados separados por turma e suas subcoleções.
+    backup.firestore.avivaebd_turmas = [];
+    const turmasSnap = await firestoreDb.collection('avivaebd_turmas').get();
+    for (const doc of turmasSnap.docs) {
+      const ref = firestoreDb.collection('avivaebd_turmas').doc(doc.id);
+      backup.firestore.avivaebd_turmas.push({
+        id: doc.id,
+        dados: doc.data(),
+        chamadas: await lerSubcolecao(ref, 'chamadas'),
+        atividades: await lerSubcolecao(ref, 'atividades')
+      });
+    }
+
+    const texto = JSON.stringify(serializar(backup), null, 2);
+    const blob = new Blob([texto], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const dataNome = new Date().toISOString().replace(/[:.]/g, '-');
+    link.href = url;
+    link.download = 'backup-avivaebd-' + dataNome + '.json';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function() { URL.revokeObjectURL(url); }, 1500);
+
+    const totais = colecoes.reduce(function(total, nome) {
+      return total + ((backup.firestore[nome] || []).length);
+    }, 0);
+    toast('Backup gerado e download solicitado. Confira a pasta Downloads.', 'success');
+    abrirModal(
+      'Backup gerado',
+      '<div class="space-y-2 text-sm"><p class="text-emerald-700 font-semibold">O arquivo JSON foi preparado para download.</p><p>Turmas separadas: <b>' + backup.firestore.avivaebd_turmas.length + '</b></p><p>Documentos nas demais coleções: <b>' + totais + '</b></p><p class="text-slate-600">Confirme se o arquivo apareceu na pasta Downloads e guarde uma segunda cópia em outro local seguro.</p><p class="text-xs text-slate-500">As senhas do Firebase Authentication não são exportadas por este procedimento.</p></div>',
+      '<button onclick="fecharModal()" class="px-4 py-2 rounded-lg border">Fechar</button>'
+    );
+  } catch (e) {
+    console.error('Backup AvivaEBD falhou:', e);
+    toast('Backup não concluído: ' + ((e && e.message) || 'erro de leitura do Firestore'), 'error');
+  }
+}

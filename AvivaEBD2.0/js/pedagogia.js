@@ -74,8 +74,9 @@
     const congregacoes=(DB.congregacoes||[]).map(c=>c.nome);
     const turmas=(DB.turmas||[]).filter(t=>admin() ? true : sup() ? t.congregacao===cong() : prof() ? String(t.id)===turmaUser() && t.congregacao===cong() : false);
     const cOpts=(admin()?['Todas',...congregacoes]:[cong()]).map(c=>'<option '+(r.congregacao===c?'selected':'')+'>'+esc(c)+'</option>').join('');
-    const tLista=(prof()?[]:['Todas as turmas']).concat(turmas.map(t=>t.nome));
-    const tOpts=tLista.map(t=>'<option '+(r.turma===t?'selected':'')+'>'+esc(t)+'</option>').join('');
+    const turmaDoProfessor=prof()?turmas.find(t=>String(t.id)===turmaUser() || t.nome===turmaUser()):null;
+    const tLista=prof()?(turmaDoProfessor?[turmaDoProfessor.nome]:[]):['Todas as turmas',...turmas.map(t=>t.nome)];
+    const tOpts=tLista.map(t=>'<option '+(r.turma===t || (prof() && turmaDoProfessor && turmaDoProfessor.nome===t)?'selected':'')+'>'+esc(t)+'</option>').join('');
     abrirModal(r.id?'Editar planejamento / aviso':'Novo aviso / planejamento',`
       <div class="space-y-3 text-sm">
       <label class="block">Tipo<select id="mur-tipo" class="w-full border rounded-lg p-2 mt-1"><option value="aviso" ${r.tipo==='aviso'?'selected':''}>Aviso / comunicado</option><option value="aula" ${r.tipo==='aula'?'selected':''}>Plano de aula / escala</option><option value="material" ${r.tipo==='material'?'selected':''}>Material de apoio do professor</option></select></label>
@@ -87,7 +88,7 @@
       <label class="block">Descrição / observações da turma<textarea id="mur-desc" rows="4" class="w-full border rounded-lg p-2 mt-1">${esc(r.descricao||'')}</textarea></label>
       <div class="grid grid-cols-2 gap-2"><label>Exibir a partir de<input id="mur-inicio" type="date" class="w-full border rounded-lg p-2 mt-1" value="${esc(r.inicio||dataLocalHoje())}"></label><label>Validade / término<input id="mur-fim" type="date" class="w-full border rounded-lg p-2 mt-1" value="${esc(r.fim||'')}"></label></div>
       <label class="block">Congregação<select id="mur-cong" class="w-full border rounded-lg p-2 mt-1" ${(!admin()&&!sup())?'disabled':''}>${cOpts}</select></label>
-      <label class="block">Turma<select id="mur-turma" class="w-full border rounded-lg p-2 mt-1"><option value="">Todas as turmas</option>${tOpts}</select></label>
+      <label class="block">Turma<select id="mur-turma" class="w-full border rounded-lg p-2 mt-1" ${prof()?"disabled":""}>${prof()?"":'<option value="">Todas as turmas</option>'}${tOpts}</select></label>
       <label class="block">Público<select id="mur-publico" class="w-full border rounded-lg p-2 mt-1"><option value="todos">Toda a EBD</option><option value="professores">Somente professores</option><option value="alunos">Somente alunos</option></select></label>
       <label class="block">Anexo PDF ou imagem (até 450 KB)<input id="mur-file" type="file" accept=".pdf,image/*" class="w-full border rounded-lg p-2 mt-1"></label>
       ${r.anexo?'<p class="text-xs text-emerald-700">Anexo atual: '+esc(r.anexo.nome)+' (novo arquivo substitui)</p>':''}
@@ -102,11 +103,11 @@
     const titulo=document.getElementById('mur-titulo').value.trim();
     if(!titulo){toast('Informe o título.','error');return;}
     const turmaNome=document.getElementById('mur-turma').value;
-    const turma=(DB.turmas||[]).find(t=>t.nome===turmaNome && t.congregacao===document.getElementById('mur-cong').value);
+    const turma=prof()?(DB.turmas||[]).find(t=>(String(t.id)===turmaUser() || t.nome===turmaUser()) && t.congregacao===cong()):(DB.turmas||[]).find(t=>t.nome===turmaNome && t.congregacao===document.getElementById('mur-cong').value);
     const r=registros.find(x=>x.id===id)||{};
     Object.assign(r,{tipo:document.getElementById('mur-tipo').value,titulo,categoria:document.getElementById('mur-cat').value,licao:document.getElementById('mur-licao').value.trim(),referenciaBiblica:document.getElementById('mur-referencia').value.trim(),professorResponsavel:document.getElementById('mur-professor').value.trim(),professorSubstituto:document.getElementById('mur-substituto').value.trim(),descricao:document.getElementById('mur-desc').value,
       inicio:document.getElementById('mur-inicio').value,fim:document.getElementById('mur-fim').value,congregacao:document.getElementById('mur-cong').value,
-      turma:turmaNome==='Todas as turmas'?'':turmaNome,turmaId:turma?String(turma.id):'',publico:document.getElementById('mur-publico').value,
+      turma:prof()?(turma?turma.nome:turmaNome):(turmaNome==='Todas as turmas'?'':turmaNome),turmaId:turma?String(turma.id):'',publico:document.getElementById('mur-publico').value,
       status:document.getElementById('mur-rascunho').checked?'rascunho':'publicado',autor:user().nome||'',autorNivel:user().nivel||''});
     const f=document.getElementById('mur-file').files[0];
     if(f){if(f.size>450*1024){toast('Anexo maior que 450 KB. Reduza o arquivo antes de enviar.','error');return;}

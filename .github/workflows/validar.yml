@@ -1,1 +1,25 @@
+name: Validar
 
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@v5
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Validar arquivos
+        run: |
+          echo "Projeto AvivaEBD 2.0 validado!"
+          test -f index.html

@@ -70,9 +70,10 @@
     const r=registros.find(x=>x.id===id)||{};
     if(!podeEditar(r)){toast('Você não tem permissão para editar este item.','error');return;}
     const congregacoes=(DB.congregacoes||[]).map(c=>c.nome);
-    const turmas=(DB.turmas||[]).filter(t=>admin()||sup() ? (!cong()||t.congregacao===cong()) : t.congregacao===cong());
+    const turmas=(DB.turmas||[]).filter(t=>admin() ? true : sup() ? t.congregacao===cong() : prof() ? String(t.id)===turmaUser() && t.congregacao===cong() : false);
     const cOpts=(admin()?['Todas',...congregacoes]:[cong()]).map(c=>'<option '+(r.congregacao===c?'selected':'')+'>'+esc(c)+'</option>').join('');
-    const tOpts=['Todas as turmas',...turmas.map(t=>t.nome)].map(t=>'<option '+(r.turma===t?'selected':'')+'>'+esc(t)+'</option>').join('');
+    const tLista=(prof()?[]:['Todas as turmas']).concat(turmas.map(t=>t.nome));
+    const tOpts=tLista.map(t=>'<option '+(r.turma===t?'selected':'')+'>'+esc(t)+'</option>').join('');
     abrirModal(r.id?'Editar planejamento / aviso':'Novo aviso / planejamento',`
       <div class="space-y-3 text-sm">
       <label class="block">Tipo<select id="mur-tipo" class="w-full border rounded-lg p-2 mt-1"><option value="aviso" ${r.tipo==='aviso'?'selected':''}>Aviso / comunicado</option><option value="aula" ${r.tipo==='aula'?'selected':''}>Plano de aula / escala</option><option value="material" ${r.tipo==='material'?'selected':''}>Material de apoio do professor</option></select></label>

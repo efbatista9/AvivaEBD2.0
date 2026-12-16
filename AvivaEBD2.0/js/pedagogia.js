@@ -88,7 +88,7 @@
       ${r.anexo?'<p class="text-xs text-emerald-700">Anexo atual: '+esc(r.anexo.nome)+' (novo arquivo substitui)</p>':''}
       <label class="flex gap-2 items-center"><input id="mur-rascunho" type="checkbox" ${r.status==='rascunho'?'checked':''}> Salvar como rascunho (não publicar)</label>
       <p class="text-xs text-slate-500">Avisos vencidos saem da lista ativa automaticamente, mas permanecem no histórico.</p></div>`,
-      '<button onclick="salvarRegistroMural(''+esc(r.id||'')+'')" class="px-4 py-2 bg-primary-600 text-white rounded-lg font-semibold">Salvar</button><button onclick="fecharModal()" class="px-4 py-2 border rounded-lg">Cancelar</button>');
+      '<button onclick="salvarRegistroMural(\''+esc(r.id||'')+'\')" class="px-4 py-2 bg-primary-600 text-white rounded-lg font-semibold">Salvar</button><button onclick="fecharModal()" class="px-4 py-2 border rounded-lg">Cancelar</button>');
     document.getElementById('mur-cat').value=r.categoria||'Geral';
     document.getElementById('mur-publico').value=r.publico||'todos';
     document.getElementById('mur-turma').dataset.turmaId=r.turmaId||'';

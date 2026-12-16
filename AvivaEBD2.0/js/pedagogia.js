@@ -5,7 +5,7 @@
   let aba = 'avisos';
   let filtro = 'todos';
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const user = () => window.CURRENT_USER || {};
+  const user = () => (typeof CURRENT_USER !== 'undefined' && CURRENT_USER) ? CURRENT_USER : (window.CURRENT_USER || {});
   const admin = () => user().nivel === 'Administrador';
   const sup = () => user().nivel === 'Superintendente';
   const prof = () => user().nivel === 'Professor';
@@ -31,7 +31,7 @@
   async function carregar(){
     registros = [];
     try{
-      if(typeof initFirebaseAviva === 'function' && initFirebaseAviva() && window.firestoreDb){
+      if(typeof initFirebaseAviva === 'function' && initFirebaseAviva() && typeof firestoreDb !== 'undefined' && firestoreDb){
         const snap = await firestoreDb.collection(COL).get();
         snap.forEach(d => registros.push({...d.data(), id:d.id}));
       } else {
@@ -109,7 +109,8 @@
     }
     fecharModal();await salvar(r);
   };
-  window.renderPedagogia=function(el){
+  window.renderPedagogia=async function(el){
+    await carregar();
     const ativos=registros.filter(visivel), itens=filtro==='todos'?ativos:ativos.filter(r=>r.tipo===filtro);
     el.innerHTML=`<div class="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-5"><div><h2 class="text-xl font-bold">Mural de Avisos & Gestão Pedagógica</h2><p class="text-sm text-slate-500">Comunicados, calendário, plano de aula, escala e materiais.</p></div>${podeEditar(null)?'<button onclick="abrirFormMural()" class="px-4 py-2 bg-primary-600 text-white rounded-lg font-semibold"><i class="fas fa-plus mr-2"></i>Novo registro</button>':''}</div>
     <div class="flex flex-wrap gap-2 mb-4">${[['todos','Tudo'],['aviso','Avisos'],['aula','Plano de aula / escala'],['material','Material do professor']].map(([v,l])=>'<button onclick="filtrarMural(\''+v+'\')" class="px-3 py-2 rounded-lg text-sm '+(filtro===v?'bg-primary-700 text-white':'bg-white border')+'">'+l+'</button>').join('')}</div>

@@ -94,7 +94,7 @@ function aplicarMenuPorNivel(user) {
     const tela = link.dataset.tela;
     if (!tela) return;
     if (isAluno) {
-      const ok = (tela === 'meu-painel' || tela === 'minha-presenca' || tela === 'minhas-atividades' || tela === 'suporte');
+      const ok = (tela === 'meu-painel' || tela === 'minha-presenca' || tela === 'minhas-atividades' || tela === 'pedagogia' || tela === 'suporte');
       link.classList.toggle('hidden', !ok);
       link.style.display = ok ? '' : 'none';
     } else {
@@ -106,6 +106,12 @@ function aplicarMenuPorNivel(user) {
       }
       link.classList.remove('hidden');
       link.style.display = '';
+      // Professores não administram cadastros de turmas nem filiais.
+      if (user.nivel === 'Professor' && tela === 'turmas') {
+        link.classList.add('hidden');
+        link.style.display = 'none';
+        return;
+      }
       // admin only
       if (tela === 'usuarios' || tela === 'filiais') {
         const adm = user.nivel === 'Administrador';
@@ -161,7 +167,13 @@ function concluirLogin(user) {
     }
   };
 
-  if (typeof puxarNuvem === 'function') {
+  if (user.nivel === 'Professor') {
+    if (typeof escutarDadosTurmaProfessor === 'function') escutarDadosTurmaProfessor().catch(function(e) { console.warn('Escuta da turma:', e); });
+    go();
+  } else if (user.nivel === 'Superintendente') {
+    if (typeof escutarDadosCongregacaoSuperintendente === 'function') escutarDadosCongregacaoSuperintendente().catch(function(e) { console.warn('Escuta congregação:', e); });
+    go();
+  } else if (typeof puxarNuvem === 'function') {
     toast('Sincronizando dados...', 'info');
     puxarNuvem().then(function() {
       if (typeof iniciarEscutaFirestore === 'function') iniciarEscutaFirestore();
@@ -186,41 +198,102 @@ function concluirLogin(user) {
 
 async function fazerLogin() {
   const email = (document.getElementById('login-email').value || '').trim().toLowerCase();
-  const senha = (document.getElementById('login-senha').value || '');
+  const senha = document.getElementById('login-senha').value || '';
   const btn = document.querySelector('#login-screen button[onclick*="fazerLogin"]');
-  if (btn) { btn.disabled = true; }
+  if (btn) btn.disabled = true;
 
   try {
-    // 1) Usuário da equipe (Admin / congregação)
-    let user = (DB.usuarios || []).find(function(u) {
-      return u.email.toLowerCase() === email && u.senha === senha;
-    });
-
-    // 2) Aluno: senha padrão aluno123 + nome@ieab.com
-    if (!user && senha === 'aluno123') {
-      let aluno = buscarAlunoPorEmail(email);
-      // Se não achou na lista local, busca na nuvem (Firebase) e tenta de novo
-      if (!aluno && typeof puxarNuvem === 'function' && typeof firebaseConfigOk === 'function' && firebaseConfigOk()) {
-        toast('Buscando aluno no Firebase...', 'info');
-        try { await puxarNuvem(); } catch (e) { console.warn(e); }
-        aluno = buscarAlunoPorEmail(email);
-      }
-      if (aluno) user = montarUserAluno(aluno, email);
-    }
-
-    if (!user) {
-      toast('E-mail ou senha incorretos. Aluno: nomecompleto@ieab.com / aluno123', 'error');
+    if (!email || !senha) {
+      toast('Informe e-mail e senha.', 'error');
       return;
     }
-    concluirLogin(user);
+    // Preserva o acesso legado dos alunos: contas de aluno usam o cadastro local
+    // e não são contas de equipe/professores do Firebase Authentication.
+    if (senha === 'aluno123') {
+      const aluno = buscarAlunoPorEmail(email);
+      if (aluno) {
+        concluirLogin(montarUserAluno(aluno, email));
+        return;
+      }
+    }
+
+    // Inicializa o Firebase antes de verificar o Auth.
+    // O SDK pode estar carregado, mas firebase.apps ainda vazio até initFirebaseAviva().
+    const firebaseDisponivel =
+      typeof firebase !== 'undefined' &&
+      typeof firebase.auth === 'function' &&
+      typeof initFirebaseAviva === 'function' &&
+      initFirebaseAviva();
+
+    if (!firebaseDisponivel) {
+      toast('Não foi possível inicializar o Firebase. Verifique a internet e tente novamente.', 'error');
+      return;
+    }
+
+    // Contas administrativas e de professores devem existir no Firebase Authentication.
+    const cred = await firebase.auth().signInWithEmailAndPassword(email, senha);
+    const authUser = cred.user;
+    if (!authUser || !authUser.email) throw new Error('Conta Firebase sem e-mail válido.');
+
+    if (authUser.email.toLowerCase() === 'admin@ieab.com') {
+      concluirLogin({
+        id: authUser.uid,
+        uid: authUser.uid,
+        nome: 'Assessoria Cristã',
+        email: authUser.email,
+        nivel: 'Administrador',
+        congregacao: 'Todas',
+        authProvider: 'firebase'
+      });
+      return;
+    }
+
+    // Perfil individual: documento avivaebd_usuarios/{UID}, criado pela Assessoria.
+    const perfilSnap = await firebase.firestore().collection('avivaebd_usuarios').doc(authUser.uid).get();
+    if (!perfilSnap.exists) {
+      await firebase.auth().signOut();
+      toast('Conta autenticada, mas ainda sem perfil de acesso. Peça à Assessoria para vincular sua turma.', 'error');
+      return;
+    }
+    const perfil = perfilSnap.data() || {};
+    if (!perfil.ativo || String(perfil.email || '').toLowerCase() !== authUser.email.toLowerCase() || !perfil.congregacao) {
+      await firebase.auth().signOut(); toast('Perfil incompleto ou desativado. Procure a Assessoria.', 'error'); return;
+    }
+    if (perfil.nivel === 'Professor') {
+      if (!perfil.turmaId || !perfil.turma) { await firebase.auth().signOut(); toast('Perfil de professor sem turma vinculada.', 'error'); return; }
+      const user = {id:authUser.uid,uid:authUser.uid,nome:perfil.nome||authUser.displayName||authUser.email.split('@')[0],email:authUser.email,nivel:'Professor',congregacao:perfil.congregacao,turma:perfil.turma,turmaId:String(perfil.turmaId),ativo:true,authProvider:'firebase'};
+      await carregarDadosDaTurmaProfessor(perfil); concluirLogin(user); return;
+    }
+    if (perfil.nivel === 'Superintendente') {
+      const chave = chaveCongregacaoAviva(perfil.congregacao);
+      if (!perfil.congregacaoId || perfil.congregacaoId !== chave) { await firebase.auth().signOut(); toast('Vínculo de congregação inválido.', 'error'); return; }
+      await carregarDadosDaCongregacaoSuperintendente(perfil);
+      concluirLogin({id:authUser.uid,uid:authUser.uid,nome:perfil.nome||authUser.displayName||authUser.email.split('@')[0],email:authUser.email,nivel:'Superintendente',congregacao:perfil.congregacao,congregacaoId:perfil.congregacaoId,ativo:true,authProvider:'firebase'});
+      return;
+    }
+    await firebase.auth().signOut(); toast('Este usuário não possui um nível de acesso autorizado.', 'error');
+  } catch (e) {
+    console.error('Falha no login Firebase:', e);
+    const msg = e && e.code === 'auth/invalid-credential'
+      ? 'E-mail ou senha incorretos.'
+      : e && e.code === 'auth/network-request-failed'
+        ? 'Sem conexão com a internet. Tente novamente.'
+        : 'Não foi possível entrar. Confira o cadastro no Firebase Authentication.';
+    toast(msg, 'error');
   } finally {
-    if (btn) { btn.disabled = false; }
+    if (btn) btn.disabled = false;
   }
 }
 
-
-function fazerLogout() {
+async function fazerLogout() {
   CURRENT_USER = null;
+  try {
+    if (typeof firebase !== 'undefined' && firebase.apps.length && firebase.auth) {
+      await firebase.auth().signOut();
+    }
+  } catch (e) { console.warn('Logout Firebase:', e); }
+  if (typeof unsubConfig === 'function') { try { unsubConfig(); } catch (e) {} }
+  if (typeof unsubChamadas === 'function') { try { unsubChamadas(); } catch (e) {} }
   document.getElementById('app').classList.add('hidden');
   document.getElementById('login-screen').classList.remove('hidden');
   toast('Sessão encerrada', 'info');
@@ -237,7 +310,7 @@ function toggleSidebar() {
 
 function mostrarTela(tela) {
   if (CURRENT_USER && CURRENT_USER.nivel === 'Aluno') {
-    const permitidas = ['meu-painel', 'minha-presenca', 'minhas-atividades', 'suporte'];
+    const permitidas = ['meu-painel', 'minha-presenca', 'minhas-atividades', 'pedagogia', 'suporte'];
     if (permitidas.indexOf(tela) < 0) tela = 'meu-painel';
   }
   currentTela = tela;
@@ -249,7 +322,7 @@ function mostrarTela(tela) {
     document.getElementById('sidebar-overlay').classList.add('hidden');
   }
   const titles = {
-    'meu-painel': ['Meu painel', 'Área do aluno'], 'minha-presenca': ['Minha presença', 'Histórico de aulas'], 'minhas-atividades': ['Minhas atividades', 'Baixar arquivos'], 'atividades-aluno': ['Atividades do aluno', 'Importar e enviar'], dashboard: ['Dashboard', 'Visão geral'], chamada: ['Chamada Digital', 'Presença e Atividades'],
+    'meu-painel': ['Meu painel', 'Área do aluno'], 'minha-presenca': ['Minha presença', 'Histórico de aulas'], 'minhas-atividades': ['Minhas atividades', 'Baixar arquivos'], pedagogia: ['Mural & Planejamento', 'Avisos, escalas e materiais de apoio'], 'atividades-aluno': ['Atividades do aluno', 'Importar e enviar'], dashboard: ['Dashboard', 'Visão geral'], chamada: ['Chamada Digital', 'Presença e Atividades'],
     turmas: ['Cadastro de Turmas', 'Por faixa etária e congregação'], alunos: ['Cadastro de Alunos', 'Registro completo'],
     colaboradores: ['Colaboradores', 'Professores e equipe'], visitantes: ['Visitantes', 'Registro de visitantes'],
     avaliacoes: ['Avaliações', 'Presença e Atividades'], relatorios: ['Relatórios', 'Semanais e por congregação'],
@@ -263,8 +336,9 @@ function mostrarTela(tela) {
   document.getElementById('page-subtitle').textContent = pair[1];
   const content = document.getElementById('content');
   content.innerHTML = '';
-  // Bloquear telas restritas ao Administrador
-  if ((tela === 'usuarios' || tela === 'filiais') && (!CURRENT_USER || CURRENT_USER.nivel !== 'Administrador')) {
+  // Bloquear telas restritas ao Administrador e manutenção de turmas para professores.
+  if (((tela === 'usuarios' || tela === 'filiais') && (!CURRENT_USER || CURRENT_USER.nivel !== 'Administrador')) ||
+      (tela === 'turmas' && CURRENT_USER && CURRENT_USER.nivel === 'Professor')) {
     toast('Acesso restrito à Assessoria Cristã', 'error');
     mostrarTela('dashboard');
     return;
@@ -273,8 +347,9 @@ function mostrarTela(tela) {
     colaboradores: renderColaboradores, visitantes: renderVisitantes, avaliacoes: renderAvaliacoes,
     relatorios: renderRelatorios, certificados: renderCertificados, aniversariantes: renderAniversariantes,
     faltas: renderFaltas, filiais: renderFiliais, usuarios: renderUsuarios, exportar: renderExportar,
-    whatsapp: renderWhatsApp, historico: renderHistorico, suporte: renderSuporte };
+    whatsapp: renderWhatsApp, historico: renderHistorico, suporte: renderSuporte, pedagogia: renderPedagogia };
   if (map[tela]) map[tela](content);
+  if ((tela === 'dashboard' || tela === 'meu-painel') && typeof renderDestaquesMural === 'function') renderDestaquesMural(content);
 }
 
 function toast(msg, type) {
@@ -853,7 +928,7 @@ function carregarListaChamada() {
   <span class="ml-auto text-xs font-medium px-2 py-1 rounded-full ${aniv ? 'bg-rose-100 text-rose-700' : 'bg-primary-50 text-primary-700'} pts">1 pt</span></div>`;
   }).join('')}</div></div>`;
   el.querySelectorAll('[data-aluno-id]').forEach(row => {
-    const upd = () => { const p = row.querySelector('.chk-p').checked?1:0; const a = row.querySelector('.chk-a').checked?1:0; row.querySelector('.pts').textContent = (p+a)+' pt'+(p+a!==1?'s':''); };
+    const upd = () => { const p = row.querySelector('.chk-p').checked; const a = row.querySelector('.chk-a').checked; const pontos = p ? 1 + (a ? 1 : 0) : 0; row.querySelector('.pts').textContent = pontos+' pt'+(pontos!==1?'s':''); };
     row.querySelectorAll('input.chk-p, input.chk-a').forEach(i => i.addEventListener('change', upd));
     upd();
   });
@@ -869,25 +944,9 @@ function salvarChamada() {
     if (!aluno) return;
     const presente = !!(row.querySelector('.chk-p') && row.querySelector('.chk-p').checked);
     const atividades = !!(row.querySelector('.chk-a') && row.querySelector('.chk-a').checked);
-    if (presente) {
-      aluno.pontos = (aluno.pontos||0) + 1 + (atividades ? 1 : 0);
-      // presença interrompe sequência — zera faltas consecutivas
-      aluno.faltas = 0;
-      aluno.ultimaFalta = '';
-    } else {
-      if (!Array.isArray(aluno.historicoFaltas)) aluno.historicoFaltas = [];
-      // evita contar 2x a mesma data se salvar de novo
-      if (!aluno.historicoFaltas.includes(dataStr)) {
-        aluno.faltas = (aluno.faltas || 0) + 1;
-        aluno.historicoFaltas.push(dataStr);
-      } else {
-        // já tinha falta nesta data: garante pelo menos 1 se a sequência ainda vale
-        if ((aluno.faltas || 0) < 1) aluno.faltas = 1;
-      }
-      // data da falta sempre acompanha a data da chamada salva
-      aluno.ultimaFalta = dataStr;
-      if ((aluno.faltas || 0) < 1) aluno.faltas = 1;
-    }
+    // Pontuação será atualizada por diferença após comparar com a chamada anterior.
+    // Falta vale zero; atividade só pontua quando o aluno está presente.
+
     const aula = (row.querySelector('.inp-aula')?.value || '').trim();
     let nota = row.querySelector('.inp-nota')?.value;
     if (nota === '' || nota == null) nota = null;
@@ -901,6 +960,11 @@ function salvarChamada() {
 
   if (!DB.chamadas) DB.chamadas = [];
   const idx = DB.chamadas.findIndex(c => String(c.turmaId) === String(tid) && c.data === dataStr);
+  const chamadaAnterior = idx >= 0 ? DB.chamadas[idx] : null;
+  const pontuacaoAnterior = new Map();
+  (chamadaAnterior && chamadaAnterior.registros || []).forEach(r => {
+    pontuacaoAnterior.set(String(r.alunoId), r.presente ? 1 + (r.atividades ? 1 : 0) : 0);
+  });
   // resumo opcional a partir das aulas/notas dos alunos
   const comAula = registros.filter(r => r.aula);
   const comNota = registros.filter(r => r.nota != null);
@@ -920,6 +984,34 @@ function salvarChamada() {
   };
   if (idx >= 0) DB.chamadas[idx] = registro;
   else DB.chamadas.push(registro);
+
+  // Atualiza somente a diferença da chamada editada: salvar novamente não duplica pontos.
+  registros.forEach(r => {
+    const aluno = DB.alunos.find(a => String(a.id) === String(r.alunoId));
+    if (!aluno) return;
+    const anterior = pontuacaoAnterior.get(String(r.alunoId)) || 0;
+    const atual = r.presente ? 1 + (r.atividades ? 1 : 0) : 0;
+    aluno.pontos = Math.max(0, (Number(aluno.pontos) || 0) + atual - anterior);
+  });
+
+  // Recalcula a sequência atual de faltas usando as chamadas gravadas.
+  DB.alunos.forEach(aluno => {
+    const historico = (DB.chamadas || []).map(ch => ({
+      data: ch.data || '',
+      registro: (ch.registros || []).find(r => String(r.alunoId) === String(aluno.id))
+    })).filter(x => x.registro).sort((x, y) => String(x.data).localeCompare(String(y.data)));
+    if (!historico.length) return; // preserva dados históricos antigos sem chamadas disponíveis
+    let sequencia = 0, ultima = '';
+    historico.forEach(x => {
+      if (x.registro.presente) sequencia = 0;
+      else { sequencia++; ultima = x.data; }
+    });
+    aluno.faltas = sequencia;
+    aluno.ultimaFalta = sequencia ? ultima : '';
+    const datasComRegistro = new Set(historico.map(x => x.data));
+    const faltasAntigas = (aluno.historicoFaltas || []).filter(d => !datasComRegistro.has(d));
+    aluno.historicoFaltas = Array.from(new Set(faltasAntigas.concat(historico.filter(x => !x.registro.presente).map(x => x.data))));
+  });
 
   salvarDB();
   // Envia esta chamada na hora para o Admin / outras congregações (Firebase)
@@ -1090,7 +1182,7 @@ function exportarChamadaPDF() {
   doc.text('Gerado por AvivaEBD / IEAB em ' + new Date().toLocaleString('pt-BR'), 105, 290, { align: 'center' });
 
   const nomeArq = 'Presenca_' + (turma ? turma.nome.replace(/\s/g, '_') : 'Turma') + '_' + dataStr.replace(/\//g, '-') + '.pdf';
-  doc.save(nomeArq);
+  salvarPDFComCompatibilidade(doc, nomeArq);
   toast('PDF exportado com alunos e visitantes!', 'success');
 }
 
@@ -1551,7 +1643,7 @@ function gerarCertificado() {
     doc.setFontSize(7);
     doc.text('AVIVAEBD  —  Sistema de Gestão da Escola Bíblica Dominical  —  IEAB  —  Com visão de Reino', W / 2, H - 14.5, { align: 'center' });
 
-    doc.save(`Certificado_${aluno.nome.replace(/\s/g, '_')}_AvivaEBD.pdf`);
+    salvarPDFComCompatibilidade(doc, `Certificado_${aluno.nome.replace(/\s/g, '_')}_AvivaEBD.pdf`);
     toast('Certificado elegante gerado com sucesso!', 'success');
   };
 
@@ -1753,7 +1845,11 @@ async function enviarCartaoWhatsApp(dataUrl, nome, telefone, congregacao) {
   const fileName = `Parabens_${nome.replace(/\s+/g, '_')}_IEAB.png`;
   const file = dataURLtoFile(dataUrl, fileName);
 
-  // Tenta compartilhar direto (funciona bem no celular)
+  try {
+    if (await compartilharCartaoNoAndroid(dataUrl, fileName, 'Cartão de Aniversário - IEAB', mensagem)) {
+      toast('Cartão preparado para compartilhar.', 'success'); return;
+    }
+  } catch (e) { console.warn('Compartilhamento Android:', e); }
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try {
       await navigator.share({
@@ -1913,6 +2009,11 @@ async function enviarCartaoFaltaWhatsApp(dataUrl, nome, telefone, congregacao) {
   const fileName = `Incentivo_${nome.replace(/\s+/g, '_')}_IEAB.png`;
   const file = dataURLtoFile(dataUrl, fileName);
 
+  try {
+    if (await compartilharCartaoNoAndroid(dataUrl, fileName, 'Cartão de Incentivo - IEAB', mensagem)) {
+      toast('Cartão preparado para compartilhar.', 'success'); return;
+    }
+  } catch (e) { console.warn('Compartilhamento Android:', e); }
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try {
       await navigator.share({
@@ -1997,32 +2098,40 @@ function renderFiliais(el) {
 }
 
 function renderUsuarios(el) {
-  // Apenas Administrador (Assessoria Cristã) acessa esta tela
-  if (!CURRENT_USER || CURRENT_USER.nivel !== 'Administrador') {
-    el.innerHTML = `<div class="bg-white rounded-xl shadow-sm border p-8 text-center">
-      <i class="fas fa-lock text-4xl text-slate-300 mb-4"></i>
-      <h3 class="font-semibold text-lg text-slate-700">Acesso restrito</h3>
-      <p class="text-sm text-slate-500 mt-2">Somente a Assessoria Cristã (Administrador) pode visualizar usuários e senhas.</p>
-    </div>`;
-    return;
-  }
-  el.innerHTML = `<div class="grid grid-cols-1 lg:grid-cols-3 gap-6"><div class="lg:col-span-2">
-  <h3 class="font-semibold mb-4">Usuários do Sistema</h3>
-  ${table(['Nome','E-mail','Nível','Congregação','Senha'], DB.usuarios.map(u=>[
-    `<b>${u.nome}</b>`,
-    u.email,
-    `<span class="px-2 py-0.5 rounded-full text-xs bg-primary-50 text-primary-700">${u.nivel}</span>`,
-    u.congregacao,
-    `<code class="bg-slate-100 px-2 py-0.5 rounded text-xs">${u.senha}</code>`
-  ]))}
-  <div class="mt-4 bg-amber-50 border border-amber-200 rounded-lg p-4 text-sm text-amber-900">
-    <p class="font-medium mb-1"><i class="fas fa-shield-alt mr-1"></i> Visível apenas para Assessoria Cristã</p>
-    <p class="text-xs">As senhas dos demais usuários só aparecem nesta tela para o Administrador. Cada congregação e demais níveis veem apenas o próprio acesso após o login.</p>
-  </div>
-  </div>
-  <div class="bg-white rounded-xl shadow-sm border p-5"><h3 class="font-semibold mb-4">Níveis de Permissão</h3>
-  ${DB.niveisPermissao.map(n=>`<div class="p-3 rounded-lg bg-slate-50 mb-2"><p class="font-medium text-sm text-primary-800">${n.nivel}</p><p class="text-xs text-slate-500">${n.desc}</p></div>`).join('')}
-  </div></div>`;
+  if (!CURRENT_USER || CURRENT_USER.nivel !== 'Administrador') { el.innerHTML='<div class="bg-white rounded-xl border p-6 text-center">Acesso restrito à Assessoria Cristã.</div>'; return; }
+  const grupos=[
+    {tipo:'Superintendente',congregacao:'Pedreira',email:'pedreira@ieab.com',uid:'DSlB9wG3BYZUUmxHePwNjggcwWG2',nome:'Superintendente Pedreira',label:'Superintendente — Pedreira'},
+    {tipo:'Superintendente',congregacao:'São José',email:'saojose@ieab.com',uid:'rLcYN4qspVWsfJKxjkB9jfB31u93',nome:'Superintendente São José',label:'Superintendente — São José'},
+    {tipo:'Superintendente',congregacao:'Sede',email:'sede@ieab.com',uid:'PdCMGDvVmeNJTa9XP4pXbNU4saD3',nome:'Superintendente Sede',label:'Superintendente — Sede'},
+    ...[['Pedreira','Jovens','jovens.pedreira@ieab.com'],['Pedreira','Adultos','adultos.pedreira@ieab.com'],['Pedreira','Kids','kids.pedreira@ieab.com'],['São José','Jovens','jovens.saojose@ieab.com'],['São José','Adultos','adultos.saojose@ieab.com'],['São José','Kids','kids.saojose@ieab.com'],['Sede','Jovens','jovens.sede@ieab.com'],['Sede','Adultos','adultos.sede@ieab.com'],['Sede','Kids','kids.sede@ieab.com']].map(x=>({tipo:'Professor',congregacao:x[0],turmaNome:x[1],email:x[2],label:x[1]+' — '+x[0]}))
+  ];
+  window.AVIVA_EQUIPE_PREDEFINIDA=grupos;
+  const cards=grupos.map((g,i)=>{
+    const opts=g.tipo==='Professor'?'<option value="">Selecione a turma correta...</option>'+(DB.turmas||[]).filter(t=>t.congregacao===g.congregacao).map(t=>'<option value="'+String(t.id)+'" '+(t.nome===g.turmaNome?'selected':'')+'>'+t.nome+' (ID '+t.id+')</option>').join(''):'';
+    return '<div class="border rounded-xl p-4 space-y-2"><b>'+g.label+'</b><div class="text-sm text-slate-600">'+g.email+'</div><input id="eq-uid-'+i+'" value="'+(g.uid||'')+'" class="w-full px-3 py-2 border rounded-lg text-sm" placeholder="UID do Firebase Authentication"><input id="eq-nome-'+i+'" value="'+(g.nome||'')+'" class="w-full px-3 py-2 border rounded-lg text-sm" placeholder="Nome da pessoa">'+(g.tipo==='Professor'?'<label class="text-xs text-slate-500">Turma correspondente</label><select id="eq-turma-'+i+'" class="w-full px-3 py-2 border rounded-lg text-sm">'+opts+'</select>':'')+'<button onclick="salvarPerfilEquipe('+i+')" class="px-4 py-2 rounded-lg bg-primary-600 text-white text-sm font-semibold">Salvar vínculo</button></div>';
+  }).join('');
+  el.innerHTML='<div class="bg-white rounded-xl shadow-sm border p-5 space-y-4"><div><h3 class="font-semibold text-lg">Acessos individuais da equipe</h3><p class="text-sm text-slate-600 mt-1">Crie cada conta em Firebase Console → Authentication → Users → Add user. Depois copie o UID e vincule aqui. As senhas não são solicitadas nem armazenadas pelo aplicativo.</p></div><div class="rounded-lg border p-3 text-sm"><b>Administrador geral:</b> admin@ieab.com — acesso completo.</div><div class="grid grid-cols-1 lg:grid-cols-2 gap-3">'+cards+'</div><div class="border-t pt-4 space-y-2"><h4 class="font-semibold">Backup completo</h4><p class="text-sm text-slate-600">Baixe uma cópia JSON dos dados atuais do Firestore, incluindo turmas, congregações, chamadas, atividades e perfis da equipe. Guarde o arquivo em local seguro.</p><button onclick="baixarBackupCompleto()" class="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold"><i class="fas fa-download mr-1"></i> Baixar backup completo</button></div><div class="border-t pt-4 space-y-2"><h4 class="font-semibold">Publicação segura</h4><p class="text-sm text-slate-600">Publique os dados isolados por turma e por congregação depois de conferir os cadastros.</p><button onclick="publicarTurmasSeguras()" class="px-4 py-2 rounded-lg bg-primary-600 text-white text-sm font-semibold">Publicar dados das turmas e congregações</button></div><p class="text-xs text-slate-500">As turmas disponíveis vêm dos cadastros atuais. Se Kids não estiver cadastrado em uma congregação, cadastre-a antes do vínculo.</p></div>';
+}
+async function salvarPerfilEquipe(indice) {
+  if(!CURRENT_USER||CURRENT_USER.nivel!=='Administrador')return toast('Apenas a Assessoria pode criar vínculos.','error');
+  const g=window.AVIVA_EQUIPE_PREDEFINIDA&&window.AVIVA_EQUIPE_PREDEFINIDA[indice]; if(!g)return toast('Perfil não encontrado. Atualize a tela.','error');
+  const uid=(document.getElementById('eq-uid-'+indice).value||'').trim(), nome=(document.getElementById('eq-nome-'+indice).value||'').trim();
+  if(!uid||!nome)return toast('Informe o UID e o nome da pessoa.','error');
+  const perfil={uid,nome,email:g.email,nivel:g.tipo,congregacao:g.congregacao,ativo:true,atualizadoEm:new Date().toISOString(),atualizadoPor:CURRENT_USER.email};
+  if(g.tipo==='Professor'){
+    const id=String(document.getElementById('eq-turma-'+indice).value||''), turma=(DB.turmas||[]).find(t=>String(t.id)===id&&t.congregacao===g.congregacao);
+    if(!turma)return toast('Não existe turma cadastrada nesta congregação. Cadastre-a antes de vincular.','error');
+    perfil.turmaId=String(turma.id); perfil.turma=turma.nome;
+  } else perfil.congregacaoId=chaveCongregacaoAviva(g.congregacao);
+  if(!initFirebaseAviva()||!firestoreDb)return toast('Firebase indisponível. Verifique a conexão.','error');
+  try{await firestoreDb.collection('avivaebd_usuarios').doc(uid).set(perfil);toast(g.tipo+' vinculado: '+g.email,'success');document.getElementById('eq-uid-'+indice).value='';}
+  catch(e){console.error(e);toast('Não foi possível salvar o vínculo. Confira o UID e as regras do Firestore.','error');}
+}
+async function publicarTurmasSeguras() {
+  if(!CURRENT_USER||CURRENT_USER.nivel!=='Administrador')return toast('Apenas a Assessoria pode publicar os dados.','error');
+  if(!confirm('Publicar os dados atuais separados por turma e congregação no Firestore?'))return;
+  try{toast('Publicando dados...','info');await publicarDadosSeparadosPorTurma();await publicarDadosSeparadosPorCongregacao();toast('Dados separados publicados. Agora conclua os vínculos da equipe.','success');}
+  catch(e){console.error(e);toast('Falha ao publicar: '+(e.message||'erro'),'error');}
 }
 
 function renderExportar(el) {
@@ -2346,7 +2455,43 @@ function gerarPDFEncerramentoPeriodo(ano) {
   }
 
   rodape();
-  doc.save('relatorio-encerramento-' + anoRef + '-avivaebd.pdf');
+  salvarPDFComCompatibilidade(doc, 'relatorio-encerramento-' + anoRef + '-avivaebd.pdf');
+  return true;
+}
+
+async function salvarArquivoAndroid(nome, base64, mimeType) {
+  const plugins = window.Capacitor && window.Capacitor.Plugins;
+  const fs = plugins && plugins.Filesystem;
+  if (!fs || !window.Capacitor.isNativePlatform || !window.Capacitor.isNativePlatform()) return false;
+  const resultado = await fs.writeFile({ path: 'AvivaEBD/' + nome, data: base64, directory: 'DOCUMENTS', recursive: true });
+  return resultado && resultado.uri ? resultado.uri : true;
+}
+async function salvarPDFComCompatibilidade(doc, nome) {
+  try {
+    const plugins = window.Capacitor && window.Capacitor.Plugins;
+    if (plugins && plugins.Filesystem && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
+      const dataUri = doc.output('datauristring');
+      await salvarArquivoAndroid(nome, dataUri.substring(dataUri.indexOf(',') + 1), 'application/pdf');
+      toast('PDF salvo em Documentos/AvivaEBD no aparelho.', 'success');
+    } else { doc.save(nome); toast('PDF gerado.', 'success'); }
+  } catch (e) { console.error('Salvar PDF:', e); toast('Falha ao salvar PDF: ' + (e.message || 'erro'), 'error'); }
+}
+async function salvarExcelComCompatibilidade(wb, nome) {
+  try {
+    const plugins = window.Capacitor && window.Capacitor.Plugins;
+    if (plugins && plugins.Filesystem && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
+      await salvarArquivoAndroid(nome, XLSX.write(wb, { bookType: 'xlsx', type: 'base64' }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      toast('Excel salvo em Documentos/AvivaEBD no aparelho.', 'success');
+    } else { XLSX.writeFile(wb, nome); toast('Excel gerado.', 'success'); }
+  } catch (e) { console.error('Salvar Excel:', e); toast('Falha ao salvar Excel: ' + (e.message || 'erro'), 'error'); }
+}
+async function compartilharCartaoNoAndroid(dataUrl, fileName, title, message) {
+  const plugins = window.Capacitor && window.Capacitor.Plugins;
+  const fs = plugins && plugins.Filesystem, share = plugins && plugins.Share;
+  if (!fs || !share || !window.Capacitor.isNativePlatform || !window.Capacitor.isNativePlatform()) return false;
+  const resultado = await fs.writeFile({ path: 'AvivaEBD/' + fileName, data: dataUrl.substring(dataUrl.indexOf(',') + 1), directory: 'CACHE', recursive: true });
+  if (!resultado || !resultado.uri) throw new Error('Não foi possível preparar a imagem.');
+  await share.share({ title, text: message, files: [resultado.uri], dialogTitle: 'Compartilhar cartão' });
   return true;
 }
 
@@ -2357,27 +2502,27 @@ function exportarPDFAlunos() {
   doc.setFontSize(10); doc.text(new Date().toLocaleString('pt-BR') + ' • ' + lista.length + ' registros', 14, 26);
   let y = 36; doc.setFont(undefined,'bold'); doc.text('Nome',14,y); doc.text('Turma',70,y); doc.text('Congregação',110,y); doc.text('Pontos',155,y); doc.setFont(undefined,'normal'); y+=7;
   lista.forEach(a => { if(y>280){doc.addPage();y=20;} doc.text(String(a.nome).substring(0,28),14,y); doc.text(String(a.turma).substring(0,18),70,y); doc.text(a.congregacao,110,y); doc.text(String(a.pontos),155,y); y+=7; });
-  doc.save('Alunos_AvivaEBD.pdf'); toast('PDF baixado!','success');
+  salvarPDFComCompatibilidade(doc, 'Alunos_AvivaEBD.pdf'); toast('PDF baixado!','success');
 }
 function exportarPDFTurmas() {
   const { jsPDF } = window.jspdf; const doc = new jsPDF();
   const lista = filtrarPorCongregacao(DB.turmas);
   doc.setFontSize(16); doc.text('AvivaEBD / IEAB — Turmas', 14, 18); let y=30;
   lista.forEach(t => { doc.text(`${t.nome} | ${t.departamento} | ${t.congregacao}`,14,y); y+=8; });
-  doc.save('Turmas_AvivaEBD.pdf'); toast('PDF baixado!','success');
+  salvarPDFComCompatibilidade(doc, 'Turmas_AvivaEBD.pdf'); toast('PDF baixado!','success');
 }
 
 function exportarExcelAlunos() {
   const lista = filtrarPorCongregacao(DB.alunos);
   const data = lista.map(a => ({ Nome:a.nome, Turma:a.turma, Congregação:a.congregacao, Idade:a.idade, Telefone:a.telefone, Pontos:a.pontos, Faltas:a.faltas }));
   const ws = XLSX.utils.json_to_sheet(data); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Alunos');
-  XLSX.writeFile(wb,'Alunos_AvivaEBD.xlsx'); toast('Excel baixado!','success');
+  salvarExcelComCompatibilidade(wb, 'Alunos_AvivaEBD.xlsx'); toast('Excel baixado!','success');
 }
 function exportarExcelColab() {
   const lista = filtrarPorCongregacao(DB.colaboradores);
   const data = lista.map(c => ({ Nome:c.nome, Função:c.funcao, Turma:c.turma, Congregação:c.congregacao, Telefone:c.telefone }));
   const ws = XLSX.utils.json_to_sheet(data); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Colaboradores');
-  XLSX.writeFile(wb,'Colaboradores_AvivaEBD.xlsx'); toast('Excel baixado!','success');
+  salvarExcelComCompatibilidade(wb, 'Colaboradores_AvivaEBD.xlsx'); toast('Excel baixado!','success');
 }
 
 function renderWhatsApp(el) {
@@ -2519,3 +2664,99 @@ function salvarSuporteWhatsApp() {
   if (typeof mostrarTela === 'function') mostrarTela('suporte');
 }
 
+
+
+/**
+ * Exportação manual de segurança para o plano Spark.
+ * Executada apenas pela conta admin autenticada; não exporta senhas do Firebase Auth.
+ */
+async function baixarBackupCompleto() {
+  if (!CURRENT_USER || CURRENT_USER.nivel !== 'Administrador' ||
+      !firebase || !firebase.auth || !firebase.auth().currentUser) {
+    toast('Somente a Assessoria autenticada pode gerar o backup.', 'error');
+    return;
+  }
+  if (!initFirebaseAviva() || !firestoreDb) {
+    toast('Firebase indisponível. Confira a conexão e tente novamente.', 'error');
+    return;
+  }
+  if (!confirm('Gerar e baixar uma cópia dos dados do AvivaEBD? Isso apenas lê os dados; não altera o sistema.')) return;
+
+  const lerColecao = async function(nome) {
+    const snap = await firestoreDb.collection(nome).get();
+    const itens = [];
+    snap.forEach(function(doc) { itens.push({ id: doc.id, dados: doc.data() }); });
+    return itens;
+  };
+  const lerSubcolecao = async function(ref, nome) {
+    const snap = await ref.collection(nome).get();
+    const itens = [];
+    snap.forEach(function(doc) { itens.push({ id: doc.id, dados: doc.data() }); });
+    return itens;
+  };
+  const serializar = function(valor) {
+    if (valor && typeof valor.toDate === 'function') return valor.toDate().toISOString();
+    if (Array.isArray(valor)) return valor.map(serializar);
+    if (valor && typeof valor === 'object') {
+      const saida = {};
+      Object.keys(valor).forEach(function(k) { saida[k] = serializar(valor[k]); });
+      return saida;
+    }
+    return valor;
+  };
+
+  try {
+    toast('Lendo os dados do Firestore para o backup...', 'info');
+    const backup = {
+      sistema: 'AvivaEBD 2.0 — IEAB',
+      tipo: 'backup-json',
+      geradoEm: new Date().toISOString(),
+      geradoPor: CURRENT_USER.email,
+      projetoFirebase: (typeof FIREBASE_CONFIG !== 'undefined' && FIREBASE_CONFIG.projectId) || 'não identificado',
+      observacao: 'Este arquivo não contém senhas do Firebase Authentication.',
+      firestore: {}
+    };
+
+    // Dados gerais e registros legados.
+    const colecoes = ['avivaebd', 'avivaebd_chamadas', 'avivaebd_atividades', 'avivaebd_usuarios', 'avivaebd_congregacoes'];
+    for (const nome of colecoes) backup.firestore[nome] = await lerColecao(nome);
+
+    // Dados separados por turma e suas subcoleções.
+    backup.firestore.avivaebd_turmas = [];
+    const turmasSnap = await firestoreDb.collection('avivaebd_turmas').get();
+    for (const doc of turmasSnap.docs) {
+      const ref = firestoreDb.collection('avivaebd_turmas').doc(doc.id);
+      backup.firestore.avivaebd_turmas.push({
+        id: doc.id,
+        dados: doc.data(),
+        chamadas: await lerSubcolecao(ref, 'chamadas'),
+        atividades: await lerSubcolecao(ref, 'atividades')
+      });
+    }
+
+    const texto = JSON.stringify(serializar(backup), null, 2);
+    const blob = new Blob([texto], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const dataNome = new Date().toISOString().replace(/[:.]/g, '-');
+    link.href = url;
+    link.download = 'backup-avivaebd-' + dataNome + '.json';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function() { URL.revokeObjectURL(url); }, 1500);
+
+    const totais = colecoes.reduce(function(total, nome) {
+      return total + ((backup.firestore[nome] || []).length);
+    }, 0);
+    toast('Backup gerado e download solicitado. Confira a pasta Downloads.', 'success');
+    abrirModal(
+      'Backup gerado',
+      '<div class="space-y-2 text-sm"><p class="text-emerald-700 font-semibold">O arquivo JSON foi preparado para download.</p><p>Turmas separadas: <b>' + backup.firestore.avivaebd_turmas.length + '</b></p><p>Documentos nas demais coleções: <b>' + totais + '</b></p><p class="text-slate-600">Confirme se o arquivo apareceu na pasta Downloads e guarde uma segunda cópia em outro local seguro.</p><p class="text-xs text-slate-500">As senhas do Firebase Authentication não são exportadas por este procedimento.</p></div>',
+      '<button onclick="fecharModal()" class="px-4 py-2 rounded-lg border">Fechar</button>'
+    );
+  } catch (e) {
+    console.error('Backup AvivaEBD falhou:', e);
+    toast('Backup não concluído: ' + ((e && e.message) || 'erro de leitura do Firestore'), 'error');
+  }
+}

@@ -1,0 +1,31 @@
+workflows:
+  avivaebd2-android-debug:
+    name: AvivaEBD 2.0 - APK Android
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: 26.5
+      java: 21
+      vars:
+        PACKAGE_NAME: "com.ieab.avivaebd2"
+    scripts:
+      - name: Install Node dependencies
+        script: |
+          npm install
+      - name: Add Android platform
+        script: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+      - name: Generate IEAB app icon and splash screen
+        script: |
+          npm run android:assets
+      - name: Synchronize web app and native plugins
+        script: |
+          npx cap sync android
+      - name: Build installable debug APK
+        script: |
+          cd android
+          ./gradlew assembleDebug
+    artifacts:
+      - android/app/build/outputs/apk/debug/app-debug.apk

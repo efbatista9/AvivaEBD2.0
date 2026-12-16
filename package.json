@@ -1,0 +1,24 @@
+{
+  "name": "avivaebd2-android",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Empacotamento Android do AvivaEBD 2.0",
+  "scripts": {
+    "android:add": "cap add android",
+    "android:sync": "cap sync android",
+    "android:build:debug": "cd android && ./gradlew assembleDebug",
+    "android:assets": "node scripts/generate-android-assets.cjs && npx capacitor-assets generate --android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.4.3",
+    "@capacitor/core": "^7.4.3",
+    "@capacitor/splash-screen": "^7.0.2",
+    "@capacitor/filesystem": "^7.1.4",
+    "@capacitor/share": "^7.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^7.4.3",
+    "sharp": "^0.34.2"
+  }
+}

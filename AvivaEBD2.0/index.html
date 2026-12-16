@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>AvivaEBD — IEAB | Sistema de Gestão da Escola Bíblica Dominical</title>
   <meta name="description" content="AvivaEBD / IEAB: sistema completo para gerenciar sua Escola Bíblica Dominical." />
   <script src="https://cdn.tailwindcss.com"></script>
@@ -33,14 +33,54 @@
     /* Responsivo PC / notebook / tablet / celular */
     html, body { max-width: 100%; overflow-x: hidden; }
     #content { max-width: 100%; }
-    #content table { min-width: 480px; }
-    #content .overflow-x-auto { -webkit-overflow-scrolling: touch; }
+    /* Android: mantém o painel abaixo da barra de status do celular */
+    @media (max-width: 1023px) {
+      #app {
+        padding-top: max(env(safe-area-inset-top, 0px), 24px);
+        box-sizing: border-box;
+        min-height: 100dvh;
+      }
+      #app #sidebar {
+        top: max(env(safe-area-inset-top, 0px), 24px);
+        height: calc(100% - max(env(safe-area-inset-top, 0px), 24px));
+      }
+      #app #sidebar-overlay {
+        top: max(env(safe-area-inset-top, 0px), 24px);
+      }
+    }
+    /* Conteúdo fluido: evita cortes em telas estreitas e permite rolagem horizontal onde necessário */
+    #app, #app > div, #content { min-width: 0; }
+    #content { width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+    #content > * { max-width: 100%; min-width: 0; }
+    #content table { min-width: 480px; width: 100%; }
+    #content .overflow-x-auto {
+      display: block;
+      max-width: 100%;
+      overflow-x: auto !important;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-x: contain;
+      touch-action: pan-x pan-y;
+    }
+    #content input, #content select, #content textarea { max-width: 100%; min-width: 0; }
+    #content .flex { min-width: 0; }
+    #content .flex > * { min-width: 0; }
     @media (max-width: 640px) {
       #content { padding: 0.75rem !important; }
       header h2 { font-size: 1rem; }
       #content .grid { gap: 0.75rem; }
+      #content .grid.grid-cols-2 { grid-template-columns: minmax(0, 1fr) !important; }
+      #content .flex.flex-wrap { flex-wrap: wrap; }
+      #content table { min-width: 480px; }
+      #modal { padding: 0.5rem; }
       #modal .max-w-lg { max-width: 100%; }
       #toast { left: 1rem; right: 1rem; max-width: none; bottom: 1rem; }
+    }
+    /* Em paisagem, aproveita a largura sem prender a altura do conteúdo */
+    @media (max-width: 1023px) and (orientation: landscape) {
+      #app { min-height: 100dvh; }
+      #app > div { min-height: 100dvh; }
+      #content { overflow-y: auto; }
+      #app #sidebar { overflow-y: auto; }
     }
     @media (min-width: 641px) and (max-width: 1023px) {
       #content { padding: 1rem 1.25rem !important; }
@@ -118,6 +158,7 @@
         <a href="#" data-tela="meu-painel" class="sidebar-link hidden flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium hover:bg-slate-800" id="menu-aluno-painel"><i class="fas fa-user-graduate w-5 text-center"></i> Meu painel</a>
         <a href="#" data-tela="minha-presenca" class="sidebar-link hidden flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium hover:bg-slate-800" id="menu-aluno-presenca"><i class="fas fa-clipboard-check w-5 text-center"></i> Minha presença</a>
         <a href="#" data-tela="minhas-atividades" class="sidebar-link hidden flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium hover:bg-slate-800" id="menu-aluno-atividades"><i class="fas fa-download w-5 text-center"></i> Minhas atividades</a>
+        <a href="#" data-tela="pedagogia" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium hover:bg-slate-800" id="menu-mural"><i class="fas fa-bullhorn w-5 text-center"></i> Mural & Planejamento</a>
         <a href="#" data-tela="suporte" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium hover:bg-slate-800"><i class="fas fa-headset w-5 text-center"></i> Suporte</a>
       </nav>
       <div class="p-4 border-t border-slate-700">
@@ -173,8 +214,10 @@
 
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="js/firebase-config.js"></script>
   <script src="js/data.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/pedagogia.js"></script>
 </body>
 </html>

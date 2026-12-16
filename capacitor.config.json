@@ -1,0 +1,14 @@
+{
+  "appId": "com.ieab.avivaebd2",
+  "appName": "AvivaEBD 2.0",
+  "webDir": "AvivaEBD2.0",
+  "backgroundColor": "#0c4a6e",
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1800,
+      "backgroundColor": "#0c4a6e",
+      "showSpinner": false,
+      "androidScaleType": "CENTER_INSIDE"
+    }
+  }
+}

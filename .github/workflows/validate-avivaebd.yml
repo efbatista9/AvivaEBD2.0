@@ -1,0 +1,26 @@
+name: Validar AvivaEBD 2.0
+on:
+  push:
+    branches:
+      - android-apk-avivaebd2
+  pull_request:
+    branches:
+      - android-apk-avivaebd2
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Validar sintaxe JavaScript
+        run: |
+          node --check AvivaEBD2.0/js/data.js
+          node --check AvivaEBD2.0/js/app.js
+          node --check AvivaEBD2.0/js/firebase-config.js
+      - name: Validar JSON de configuração
+        run: |
+          node -e "JSON.parse(require('fs').readFileSync('package.json','utf8'))"
+          node -e "JSON.parse(require('fs').readFileSync('capacitor.config.json','utf8'))"
+          node -e "JSON.parse(require('fs').readFileSync('firebase.json','utf8'))"

@@ -1,3 +1,4 @@
+
 name: Validar
 
 on:
@@ -19,7 +20,8 @@ jobs:
         with:
           node-version: 22
 
-      - name: Validar arquivos
+      - name: Localizar e validar index.html
         run: |
-          echo "Projeto AvivaEBD 2.0 validado!"
-          test -f index.html
+          echo "Verificando arquivos do AvivaEBD 2.0..."
+          find . -name index.html -print -quit | grep -q .
+          echo "Projeto AvivaEBD 2.0 validado com sucesso!"

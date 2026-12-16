@@ -94,7 +94,7 @@ function aplicarMenuPorNivel(user) {
     const tela = link.dataset.tela;
     if (!tela) return;
     if (isAluno) {
-      const ok = (tela === 'meu-painel' || tela === 'minha-presenca' || tela === 'minhas-atividades' || tela === 'suporte');
+      const ok = (tela === 'meu-painel' || tela === 'minha-presenca' || tela === 'minhas-atividades' || tela === 'pedagogia' || tela === 'suporte');
       link.classList.toggle('hidden', !ok);
       link.style.display = ok ? '' : 'none';
     } else {
@@ -310,7 +310,7 @@ function toggleSidebar() {
 
 function mostrarTela(tela) {
   if (CURRENT_USER && CURRENT_USER.nivel === 'Aluno') {
-    const permitidas = ['meu-painel', 'minha-presenca', 'minhas-atividades', 'suporte'];
+    const permitidas = ['meu-painel', 'minha-presenca', 'minhas-atividades', 'pedagogia', 'suporte'];
     if (permitidas.indexOf(tela) < 0) tela = 'meu-painel';
   }
   currentTela = tela;
@@ -322,7 +322,7 @@ function mostrarTela(tela) {
     document.getElementById('sidebar-overlay').classList.add('hidden');
   }
   const titles = {
-    'meu-painel': ['Meu painel', 'Área do aluno'], 'minha-presenca': ['Minha presença', 'Histórico de aulas'], 'minhas-atividades': ['Minhas atividades', 'Baixar arquivos'], 'atividades-aluno': ['Atividades do aluno', 'Importar e enviar'], dashboard: ['Dashboard', 'Visão geral'], chamada: ['Chamada Digital', 'Presença e Atividades'],
+    'meu-painel': ['Meu painel', 'Área do aluno'], 'minha-presenca': ['Minha presença', 'Histórico de aulas'], 'minhas-atividades': ['Minhas atividades', 'Baixar arquivos'], pedagogia: ['Mural & Planejamento', 'Avisos, escalas e materiais de apoio'], 'atividades-aluno': ['Atividades do aluno', 'Importar e enviar'], dashboard: ['Dashboard', 'Visão geral'], chamada: ['Chamada Digital', 'Presença e Atividades'],
     turmas: ['Cadastro de Turmas', 'Por faixa etária e congregação'], alunos: ['Cadastro de Alunos', 'Registro completo'],
     colaboradores: ['Colaboradores', 'Professores e equipe'], visitantes: ['Visitantes', 'Registro de visitantes'],
     avaliacoes: ['Avaliações', 'Presença e Atividades'], relatorios: ['Relatórios', 'Semanais e por congregação'],
@@ -347,8 +347,9 @@ function mostrarTela(tela) {
     colaboradores: renderColaboradores, visitantes: renderVisitantes, avaliacoes: renderAvaliacoes,
     relatorios: renderRelatorios, certificados: renderCertificados, aniversariantes: renderAniversariantes,
     faltas: renderFaltas, filiais: renderFiliais, usuarios: renderUsuarios, exportar: renderExportar,
-    whatsapp: renderWhatsApp, historico: renderHistorico, suporte: renderSuporte };
+    whatsapp: renderWhatsApp, historico: renderHistorico, suporte: renderSuporte, pedagogia: renderPedagogia };
   if (map[tela]) map[tela](content);
+  if ((tela === 'dashboard' || tela === 'meu-painel') && typeof renderDestaquesMural === 'function') renderDestaquesMural(content);
 }
 
 function toast(msg, type) {

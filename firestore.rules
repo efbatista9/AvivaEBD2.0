@@ -75,6 +75,33 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Mural pedagógico: leitura pública dos avisos publicados, inclusive alunos legados.
+    // Escrita limitada à Assessoria, superintendência da congregação e professor da turma.
+    match /avivaebd_mural/{avisoId} {
+      allow read: if true;
+      allow create: if isAdmin()
+        || (signedIn() && perfilAtual().ativo == true && perfilAtual().nivel == 'Superintendente'
+          && request.resource.data.congregacao == perfilAtual().congregacao)
+        || (signedIn() && perfilAtual().ativo == true && perfilAtual().nivel == 'Professor'
+          && request.resource.data.turmaId == perfilAtual().turmaId
+          && request.resource.data.congregacao == perfilAtual().congregacao);
+      allow update: if isAdmin()
+        || (signedIn() && perfilAtual().ativo == true && perfilAtual().nivel == 'Superintendente'
+          && resource.data.congregacao == perfilAtual().congregacao
+          && request.resource.data.congregacao == perfilAtual().congregacao)
+        || (signedIn() && perfilAtual().ativo == true && perfilAtual().nivel == 'Professor'
+          && resource.data.turmaId == perfilAtual().turmaId
+          && request.resource.data.turmaId == perfilAtual().turmaId
+          && resource.data.congregacao == perfilAtual().congregacao
+          && request.resource.data.congregacao == perfilAtual().congregacao);
+      allow delete: if isAdmin()
+        || (signedIn() && perfilAtual().ativo == true && perfilAtual().nivel == 'Superintendente'
+          && resource.data.congregacao == perfilAtual().congregacao)
+        || (signedIn() && perfilAtual().ativo == true && perfilAtual().nivel == 'Professor'
+          && resource.data.turmaId == perfilAtual().turmaId
+          && resource.data.congregacao == perfilAtual().congregacao);
+    }
+
     // Bloqueia qualquer caminho não explicitamente autorizado.
     match /{document=**} { allow read, write: if false; }
   }

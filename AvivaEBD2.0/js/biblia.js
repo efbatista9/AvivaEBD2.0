@@ -1,70 +1,174 @@
-/* AvivaEBD — Leitor da Bíblia NTB-BR (BibliaTodo Bible Society)
- * A leitura é apresentada pelo leitor oficial online. Requer conexão com a internet.
- * A tradução e seus créditos permanecem sob responsabilidade da BibliaTodo.
+/* AvivaEBD — Bíblia completa NTB-BR
+ * Texto integral carregado de arquivo local do aplicativo (leitura offline).
+ * A redação dos versículos é exibida sem alterações.
  */
 (function () {
   'use strict';
-  const LIVROS = [
-    ['Gênesis','genesis',50],['Êxodo','exodus',40],['Levítico','leviticus',27],['Números','numbers',36],['Deuteronômio','deuteronomy',34],
-    ['Josué','joshua',24],['Juízes','judges',21],['Rute','ruth',4],['1 Samuel','1-samuel',31],['2 Samuel','2-samuel',24],
-    ['1 Reis','1-kings',22],['2 Reis','2-kings',25],['1 Crônicas','1-chronicles',29],['2 Crônicas','2-chronicles',36],['Esdras','ezra',10],
-    ['Neemias','nehemiah',13],['Ester','esther',10],['Jó','job',42],['Salmos','psalms',150],['Provérbios','proverbs',31],
-    ['Eclesiastes','ecclesiastes',12],['Cânticos','song-of-solomon',8],['Isaías','isaiah',66],['Jeremias','jeremiah',52],['Lamentações','lamentations',5],
-    ['Ezequiel','ezekiel',48],['Daniel','daniel',12],['Oseias','hosea',14],['Joel','joel',3],['Amós','amos',9],
-    ['Obadias','obadiah',1],['Jonas','jonah',4],['Miqueias','micah',7],['Naum','nahum',3],['Habacuque','habakkuk',3],
-    ['Sofonias','zephaniah',3],['Ageu','haggai',2],['Zacarias','zechariah',14],['Malaquias','malachi',4],
-    ['Mateus','matthew',28],['Marcos','mark',16],['Lucas','luke',24],['João','john',21],['Atos','acts',28],
-    ['Romanos','romans',16],['1 Coríntios','1-corinthians',16],['2 Coríntios','2-corinthians',13],['Gálatas','galatians',6],['Efésios','ephesians',6],
-    ['Filipenses','philippians',4],['Colossenses','colossians',4],['1 Tessalonicenses','1-thessalonians',5],['2 Tessalonicenses','2-thessalonians',3],
-    ['1 Timóteo','1-timothy',6],['2 Timóteo','2-timothy',4],['Tito','titus',3],['Filemom','philemon',1],['Hebreus','hebrews',13],
-    ['Tiago','james',5],['1 Pedro','1-peter',5],['2 Pedro','2-peter',3],['1 João','1-john',5],['2 João','2-john',1],
-    ['3 João','3-john',1],['Judas','jude',1],['Apocalipse','revelation',22]
-  ];
-  const URL_BASE = 'https://www.bibliatodo.org/pt/bible/ntb-br/';
-  window.renderBiblia = function (el) {
-    el.innerHTML = `
-      <section class="max-w-5xl mx-auto space-y-4">
-        <div class="bg-gradient-to-r from-slate-900 to-primary-800 text-white rounded-2xl p-5 md:p-7">
-          <div class="flex items-center gap-3"><i class="fas fa-book-open text-3xl"></i><div><h2 class="text-2xl font-bold">Bíblia Sagrada</h2><p class="text-sm text-slate-200">Nova Tradução BibliaTodo — NTB-BR</p></div></div>
-          <p class="mt-3 text-sm text-slate-200">Acesse os 66 livros da Bíblia em português brasileiro.</p>
-        </div>
-        <div class="bg-white border rounded-xl p-4 md:p-5 space-y-3">
-          <h3 class="font-semibold text-lg">Escolha o livro e o capítulo</h3>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label class="text-sm font-medium">Livro<select id="biblia-livro" class="mt-1 w-full border rounded-lg p-3"></select></label>
-            <label class="text-sm font-medium">Capítulo<select id="biblia-capitulo" class="mt-1 w-full border rounded-lg p-3"></select></label>
-          </div>
-          <button id="biblia-abrir" type="button" class="w-full sm:w-auto px-5 py-3 rounded-lg bg-primary-700 text-white font-semibold"><i class="fas fa-book-reader mr-2"></i>Abrir capítulo</button>
-          <p class="text-xs text-slate-500">A leitura é carregada do site oficial da BibliaTodo e precisa de internet.</p>
-        </div>
-        <div class="bg-white border rounded-xl p-4">
-          <h3 class="font-semibold">Leitura oficial</h3>
-          <p class="text-sm text-slate-600 mt-1">Se preferir, abra a Bíblia completa diretamente no site oficial.</p>
-          <a href="https://www.bibliatodo.org/pt/ntb-br/" target="_blank" rel="noopener noreferrer" class="inline-flex mt-3 px-4 py-2 border border-primary-700 text-primary-700 rounded-lg font-semibold">Acessar BibliaTodo <i class="fas fa-external-link-alt ml-2"></i></a>
-        </div>
-        <p class="text-xs text-slate-500">Bíblia Sagrada, Nova Tradução BibliaTodo (NTB-BR). Publicada por BibliaTodo Bible Society, selo editorial da BibliaTodo LLC. <a class="underline" href="https://www.bibliatodo.org/pt/ntb-br/" target="_blank" rel="noopener noreferrer">Créditos e condições de uso</a>.</p>
-      </section>`;
-    const livro = el.querySelector('#biblia-livro');
-    const cap = el.querySelector('#biblia-capitulo');
-    const botao = el.querySelector('#biblia-abrir');
-    LIVROS.forEach((item, i) => {
-      const opt = document.createElement('option');
-      opt.value = String(i); opt.textContent = item[0]; livro.appendChild(opt);
-    });
-    function atualizarCapitulos() {
-      const item = LIVROS[Number(livro.value)] || LIVROS[0];
-      cap.innerHTML = '';
-      for (let n = 1; n <= item[2]; n++) {
-        const opt = document.createElement('option');
-        opt.value = String(n); opt.textContent = 'Capítulo ' + n; cap.appendChild(opt);
-      }
+  const ARQUIVO_BIBLIA = 'data/NTB-BR.json';
+  let dadosBibliaPromise = null;
+
+  function carregarBiblia() {
+    if (!dadosBibliaPromise) {
+      dadosBibliaPromise = fetch(ARQUIVO_BIBLIA).then(function (resposta) {
+        if (!resposta.ok) throw new Error('Não foi possível carregar o arquivo bíblico (' + resposta.status + ').');
+        return resposta.json();
+      }).then(function (dados) {
+        if (!dados || !Array.isArray(dados.libros) || dados.libros.length !== 66) {
+          throw new Error('O arquivo da Bíblia está incompleto ou em formato não reconhecido.');
+        }
+        return dados;
+      }).catch(function (erro) {
+        dadosBibliaPromise = null;
+        throw erro;
+      });
     }
-    livro.addEventListener('change', atualizarCapitulos);
-    botao.addEventListener('click', function () {
-      const item = LIVROS[Number(livro.value)] || LIVROS[0];
-      const url = URL_BASE + item[1] + '/' + cap.value;
-      window.open(url, '_blank', 'noopener');
-    });
-    atualizarCapitulos();
+    return dadosBibliaPromise;
+  }
+
+  window.renderBiblia = async function (el) {
+    el.innerHTML = [
+      '<section class="max-w-5xl mx-auto space-y-4">',
+      '<div class="bg-gradient-to-r from-slate-900 to-primary-800 text-white rounded-2xl p-5 md:p-7">',
+      '<div class="flex items-center gap-3"><i class="fas fa-book-open text-3xl"></i><div><h2 class="text-2xl font-bold">Bíblia Sagrada</h2><p class="text-sm text-slate-200">Nova Tradução BibliaTodo — NTB-BR</p></div></div>',
+      '<p class="mt-3 text-sm text-slate-200">Bíblia completa em português brasileiro, disponível para leitura offline.</p>',
+      '<span id="biblia-status" class="inline-flex mt-3 text-xs bg-white/15 rounded-full px-3 py-1">Carregando texto bíblico…</span></div>',
+      '<div id="biblia-controles" class="bg-white border rounded-xl p-4 md:p-5 space-y-3">',
+      '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">',
+      '<label class="text-sm font-semibold">Livro<select id="biblia-livro" class="mt-1 w-full border border-slate-300 rounded-lg p-3 bg-white"></select></label>',
+      '<label class="text-sm font-semibold">Capítulo<select id="biblia-capitulo" class="mt-1 w-full border border-slate-300 rounded-lg p-3 bg-white"></select></label></div>',
+      '<label class="block text-sm font-semibold">Localizar versículo neste capítulo<input id="biblia-busca" type="search" autocomplete="off" placeholder="Digite uma palavra ou expressão…" class="mt-1 w-full border border-slate-300 rounded-lg p-3 font-normal"></label>',
+      '<div class="flex flex-wrap gap-2"><button id="biblia-anterior" type="button" class="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 font-semibold"><i class="fas fa-chevron-left mr-1"></i> Anterior</button>',
+      '<button id="biblia-proximo" type="button" class="px-4 py-2 rounded-lg bg-primary-700 text-white font-semibold">Próximo <i class="fas fa-chevron-right ml-1"></i></button></div></div>',
+      '<div id="biblia-leitura" class="bg-white border rounded-xl p-4 md:p-6 min-h-48"><p class="text-slate-500">Preparando leitura…</p></div>',
+      '<footer class="text-xs text-slate-500 px-1">Nova Tradução BibliaTodo (NTB-BR). Texto © 2026 BibliaTodo LLC. Publicado por <a class="underline font-semibold" href="https://www.bibliatodo.org/pt/ntb-br/" target="_blank" rel="noopener noreferrer">BibliaTodo Bible Society</a>. Uso conforme a licença de distribuição incluída no aplicativo.</footer>',
+      '</section>'
+    ].join('');
+
+    const status = el.querySelector('#biblia-status');
+    const livroSelect = el.querySelector('#biblia-livro');
+    const capituloSelect = el.querySelector('#biblia-capitulo');
+    const buscaInput = el.querySelector('#biblia-busca');
+    const leitura = el.querySelector('#biblia-leitura');
+    const anterior = el.querySelector('#biblia-anterior');
+    const proximo = el.querySelector('#biblia-proximo');
+
+    try {
+      const dados = await carregarBiblia();
+      const livros = dados.libros;
+      livros.forEach(function (livro, indice) {
+        const opcao = document.createElement('option');
+        opcao.value = String(indice);
+        opcao.textContent = livro.nombre;
+        livroSelect.appendChild(opcao);
+      });
+
+      function atualizarListaCapitulos(numeroInicial) {
+        const livro = livros[Number(livroSelect.value)] || livros[0];
+        capituloSelect.innerHTML = '';
+        livro.capitulos.forEach(function (capitulo) {
+          const opcao = document.createElement('option');
+          opcao.value = String(capitulo.numero);
+          opcao.textContent = 'Capítulo ' + capitulo.numero;
+          capituloSelect.appendChild(opcao);
+        });
+        capituloSelect.value = String(numeroInicial || 1);
+        renderizarCapitulo();
+      }
+
+      function renderizarCapitulo() {
+        const livro = livros[Number(livroSelect.value)] || livros[0];
+        const capitulo = livro.capitulos.find(function (item) {
+          return item.numero === Number(capituloSelect.value);
+        }) || livro.capitulos[0];
+        const termo = buscaInput.value.trim().toLocaleLowerCase('pt-BR');
+        leitura.innerHTML = '';
+
+        const cabecalho = document.createElement('div');
+        cabecalho.className = 'border-b border-slate-200 pb-4 mb-4';
+        const titulo = document.createElement('h3');
+        titulo.className = 'text-xl md:text-2xl font-bold text-slate-900';
+        titulo.textContent = livro.nombre + ' ' + capitulo.numero;
+        const resumo = document.createElement('p');
+        resumo.className = 'text-sm text-slate-500 mt-1';
+        resumo.textContent = 'NTB-BR · ' + capitulo.versiculos.length + ' versículos';
+        cabecalho.appendChild(titulo);
+        cabecalho.appendChild(resumo);
+        leitura.appendChild(cabecalho);
+
+        let encontrados = 0;
+        capitulo.versiculos.forEach(function (versiculo) {
+          const texto = String(versiculo.texto || '');
+          if (termo && !texto.toLocaleLowerCase('pt-BR').includes(termo)) return;
+          const artigo = document.createElement('article');
+          artigo.className = 'py-2 border-b border-slate-100 last:border-0';
+          if (versiculo.titulo) {
+            const tituloVerso = document.createElement('h4');
+            tituloVerso.className = 'font-bold text-slate-800 mt-3 mb-2';
+            tituloVerso.textContent = versiculo.titulo;
+            artigo.appendChild(tituloVerso);
+          }
+          if (versiculo.subtitulo) {
+            const subtitulo = document.createElement('h5');
+            subtitulo.className = 'font-semibold text-slate-700 mt-2 mb-1';
+            subtitulo.textContent = versiculo.subtitulo;
+            artigo.appendChild(subtitulo);
+          }
+          const linha = document.createElement('p');
+          linha.className = 'text-slate-800 leading-7';
+          const numero = document.createElement('sup');
+          numero.className = 'font-bold text-primary-700 mr-2';
+          numero.textContent = String(versiculo.numero);
+          const conteudo = document.createElement('span');
+          conteudo.textContent = texto;
+          linha.appendChild(numero);
+          linha.appendChild(conteudo);
+          artigo.appendChild(linha);
+          leitura.appendChild(artigo);
+          encontrados++;
+        });
+
+        if (!encontrados) {
+          const vazio = document.createElement('p');
+          vazio.className = 'text-slate-500 py-6 text-center';
+          vazio.textContent = 'Nenhum versículo deste capítulo corresponde à busca.';
+          leitura.appendChild(vazio);
+        }
+        status.textContent = 'Texto completo carregado · leitura offline disponível';
+        anterior.disabled = Number(livroSelect.value) === 0 && capitulo.numero === 1;
+        proximo.disabled = Number(livroSelect.value) === livros.length - 1 && capitulo.numero === livro.capitulos.length;
+        anterior.classList.toggle('opacity-40', anterior.disabled);
+        proximo.classList.toggle('opacity-40', proximo.disabled);
+      }
+
+      function navegar(direcao) {
+        let indiceLivro = Number(livroSelect.value);
+        let numeroCapitulo = Number(capituloSelect.value) + direcao;
+        let livro = livros[indiceLivro];
+        if (numeroCapitulo < 1) {
+          if (indiceLivro === 0) return;
+          indiceLivro--;
+          livro = livros[indiceLivro];
+          numeroCapitulo = livro.capitulos.length;
+        } else if (numeroCapitulo > livro.capitulos.length) {
+          if (indiceLivro >= livros.length - 1) return;
+          indiceLivro++;
+          numeroCapitulo = 1;
+        }
+        livroSelect.value = String(indiceLivro);
+        buscaInput.value = '';
+        atualizarListaCapitulos(numeroCapitulo);
+      }
+
+      livroSelect.addEventListener('change', function () { buscaInput.value = ''; atualizarListaCapitulos(1); });
+      capituloSelect.addEventListener('change', function () { buscaInput.value = ''; renderizarCapitulo(); });
+      buscaInput.addEventListener('input', renderizarCapitulo);
+      anterior.addEventListener('click', function () { navegar(-1); });
+      proximo.addEventListener('click', function () { navegar(1); });
+      atualizarListaCapitulos(1);
+    } catch (erro) {
+      console.error('Erro ao abrir a Bíblia NTB-BR:', erro);
+      status.textContent = 'Não foi possível carregar a Bíblia.';
+      leitura.innerHTML = '<div class="text-red-700 space-y-2"><p class="font-semibold">O arquivo bíblico ainda não está disponível nesta versão.</p><p class="text-sm">Atualize o aplicativo depois que a integração do arquivo for concluída. Nenhuma outra função do sistema foi alterada.</p></div>';
+    }
   };
 })();

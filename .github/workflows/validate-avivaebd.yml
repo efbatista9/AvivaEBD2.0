@@ -19,6 +19,8 @@ jobs:
           node --check AvivaEBD2.0/js/data.js
           node --check AvivaEBD2.0/js/app.js
           node --check AvivaEBD2.0/js/firebase-config.js
+          node --check AvivaEBD2.0/js/pedagogia.js
+          node --check AvivaEBD2.0/js/biblia.js
       - name: Validar JSON de configuração
         run: |
           node -e "JSON.parse(require('fs').readFileSync('package.json','utf8'))"

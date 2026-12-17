@@ -75,10 +75,10 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Mural pedagógico: leitura pública dos avisos publicados, inclusive alunos legados.
-    // Escrita limitada à Assessoria, superintendência da congregação e professor da turma.
+    // Mural pedagógico: conteúdo publicado pode ser lido pelo app, inclusive por alunos legados.
+    // Rascunhos ficam restritos à Assessoria. Escrita limitada aos responsáveis autorizados.
     match /avivaebd_mural/{avisoId} {
-      allow read: if true;
+      allow read: if isAdmin() || resource.data.status == 'publicado';
       allow create: if isAdmin()
         || (signedIn() && perfilAtual().ativo == true && perfilAtual().nivel == 'Superintendente'
           && request.resource.data.congregacao == perfilAtual().congregacao)
